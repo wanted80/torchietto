@@ -81,6 +81,8 @@ For a release, run the dry run below from the checkout's parent directory with t
 cargo publish --manifest-path torchietto/Cargo.toml --workspace --locked --registry crates-io --dry-run
 ```
 
-When ready to upload the tagged release, authenticate to crates.io and repeat the command without `--dry-run`. Cargo publishes the workspace in dependency order. Users install the CLI with `cargo install torchietto --locked`.
+The binaries workflow starts **Publish to crates.io** after the GitHub release is public and immutable. Cargo publishes the tagged workspace in dependency order. To publish an existing release or retry an interrupted upload, run **Publish to crates.io** on `main` with its tag. The workflow skips versions whose published checksums match the tagged packages. Users install the CLI with `cargo install torchietto --locked`.
+
+Store the crates.io token as the `CARGO_REGISTRY_TOKEN` secret in the `crates-io` GitHub environment. The first upload uses `publish-new` to register the four workspace crates. Subsequent versions use `publish-update`. When the token expires or rotates, update that environment secret.
 
 Before merging a release PR compare `rust-toolchain.toml` with upstream stable. Refresh the compiler version in the workspace manifests and the pinned image and digest under `.devcontainer/` together, then rerun the gates. Quality checks the upstream stable manifest when a pull request changes the release manifest. Release builds and retries use the compiler pinned in the tagged revision.
