@@ -1,0 +1,74 @@
+name: Release binaries
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: Existing tag for the draft release
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing draft release tag to retry
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: release-binaries-${{ inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  preflight:
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: write
+    outputs:
+      revision: ${{ steps.tag.outputs.revision }}
+    steps:
+      - name: Require a mutable stable draft
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$RELEASE_TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          gh release view "$RELEASE_TAG" --json isDraft,isImmutable --jq '.isDraft and (.isImmutable | not)' | grep -Fx true
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ inputs.tag }}
+          persist-credentials: false
+      - id: tag
+        run: echo "revision=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+  verify:
+    needs: preflight
+    uses: ./.github/workflows/quality.yml
+    with:
+      revision: ${{ needs.preflight.outputs.revision }}
+      tag: ${{ inputs.tag }}
+  publish:
+    needs: [preflight, verify]
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: native-*
+          path: archives
+          merge-multiple: true
+      - name: Verify the tested tag and publish the complete draft
+        working-directory: archives
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag }}
+          REVISION: ${{ needs.preflight.outputs.revision }}
+        run: |
+          test "$(gh api "repos/$GH_REPO/commits/$RELEASE_TAG" --jq .sha)" = "$REVISION"
+          gh release view "$RELEASE_TAG" --json isDraft,isImmutable --jq '.isDraft and (.isImmutable | not)' | grep -Fx true
+          sums=( *.sha256 )
+          test "${#sums[@]}" -eq 6
+          sha256sum --check "${sums[@]}"
+          gh release upload "$RELEASE_TAG" ./* --clobber
+          gh release edit "$RELEASE_TAG" --draft=false --verify-tag

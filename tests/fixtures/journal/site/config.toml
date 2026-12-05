@@ -1,0 +1,10 @@
+title = "Coastal Journal"
+sitename = "Coastal Journal"
+author = "The harbour office"
+description = "Morning measurements from the north pier."
+url = "https://example.org/notes"
+language = "en"
+
+[home]
+articles = 10
+tags = 21

@@ -1,0 +1,10 @@
+{{! scope item}}
+{{#if tags}}
+  <ul class="tag-list">
+    {{#each tags}}
+      <li>
+        <a href="{{url}}"><span class="tag-label">{{label}}</span></a>
+      </li>
+    {{/each}}
+  </ul>
+{{/if}}

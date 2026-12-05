@@ -1,0 +1,6 @@
+@layer overrides {
+  :root {
+    --font-reading: "Atkinson Hyperlegible Next", ui-sans-serif, system-ui, sans-serif;
+    --font-interface: "Atkinson Hyperlegible Next", ui-sans-serif, system-ui, sans-serif;
+  }
+}

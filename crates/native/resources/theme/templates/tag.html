@@ -1,0 +1,13 @@
+<header class="content-header">
+  <p class="eyebrow">Topic</p>
+  <h1>{{tag_label}}</h1>
+  <p>{{description}}</p>
+</header>
+
+<section aria-label="Articles">
+  <ul class="article-list">
+    {{#each articles}}
+      {{> partials/article-card.html}}
+    {{/each}}
+  </ul>
+</section>

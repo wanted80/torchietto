@@ -1,0 +1,46 @@
+<header class="site-header" data-site-header>
+  <button
+    class="menu-toggle icon-button"
+    type="button"
+    popovertarget="site-navigation"
+    aria-controls="site-navigation"
+    aria-label="Open navigation"
+    title="Open navigation"
+  >
+    <svg class="menu-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+      <path class="menu-bar menu-bar-top" d="M4 12h16"/>
+      <path class="menu-bar menu-bar-middle" d="M4 12h16"/>
+      <path class="menu-bar menu-bar-bottom" d="M4 12h16"/>
+    </svg>
+  </button>
+
+  <a class="site-brand" href="{{base_path}}/" aria-label="{{site.sitename}} — Home">
+    <span class="site-wordmark">{{site.sitename}}</span>
+  </a>
+
+  <button
+    class="theme-toggle icon-button"
+    type="button"
+    data-theme-toggle
+    aria-label="Toggle color theme"
+    title="Toggle color theme"
+  >
+    <svg class="menu-icon theme-icon-light" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+      <path d="M12 2.75v2.1M12 19.15v2.1M21.25 12h-2.1M4.85 12h-2.1M18.54 5.46l-1.48 1.48M6.94 17.06l-1.48 1.48M18.54 18.54l-1.48-1.48M6.94 6.94 5.46 5.46M16.25 12A4.25 4.25 0 1 1 7.75 12a4.25 4.25 0 0 1 8.5 0Z"/>
+    </svg>
+    <svg class="menu-icon theme-icon-dark" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+      <path d="M20.2 15.2A8.75 8.75 0 0 1 8.8 3.8 8.76 8.76 0 1 0 20.2 15.2Z"/>
+      <path d="m17.5 3 .45 1.05L19 4.5l-1.05.45L17.5 6l-.45-1.05L16 4.5l1.05-.45L17.5 3Z"/>
+    </svg>
+  </button>
+
+  <nav class="site-navigation" id="site-navigation" popover aria-label="Primary">
+    <div class="menu-links">
+      {{#each navigation}}
+        <a class="menu-link" href="{{url}}"{{#if active}} aria-current="page"{{/if}}>{{label}}</a>
+      {{/each}}
+    </div>
+  </nav>
+</header>
+
+<dialog class="navigation-dialog" id="navigation-dialog" aria-label="Navigation"></dialog>

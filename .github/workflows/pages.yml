@@ -1,0 +1,67 @@
+name: Demo Pages
+on:
+  workflow_run:
+    workflows: [Quality]
+    types: [completed]
+permissions:
+  contents: read
+jobs:
+  build:
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+      - name: Install the demo's Torchietto version
+        shell: bash
+        run: |
+          version=$(cargo metadata --format-version 1 --no-deps --locked --offline | jq -er '.packages[] | select(.name == "torchietto").version')
+          status=$(curl --silent --show-error --retry 3 --output /dev/null --write-out '%{http_code}' \
+            --user-agent 'Torchietto Pages (https://github.com/wanted80/torchietto)' \
+            "https://crates.io/api/v1/crates/torchietto/$version")
+          case "$status" in
+            200) cargo install --locked --registry crates-io "torchietto@$version" ;;
+            404)
+              echo "Torchietto $version is unpublished. Installing the tested checkout."
+              cargo install --path . --locked --offline
+              ;;
+            *) echo "crates.io returned HTTP $status for Torchietto $version" >&2; exit 1 ;;
+          esac
+      - working-directory: demo
+        run: torchietto build
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: demo/public/
+  deploy:
+    needs: build
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    concurrency:
+      group: github-pages
+      cancel-in-progress: false
+    steps:
+      - name: Check that the tested commit is still at the tip of main
+        id: revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          head_sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+          if [[ "$CANDIDATE" == "$head_sha" ]]; then
+            echo "current=true" >> "$GITHUB_OUTPUT"
+          fi
+      - id: deploy
+        if: steps.revision.outputs.current == 'true'
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

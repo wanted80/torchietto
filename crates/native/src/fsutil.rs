@@ -1,0 +1,134 @@
+use std::{
+    ffi::OsString,
+    fs::{self, File},
+    io::{self, Read, Write},
+    path::{Path, PathBuf},
+};
+use torchietto_model::safe_file;
+pub(crate) type Result<T> = std::result::Result<T, String>;
+pub(crate) fn at<T>(path: &Path, r: io::Result<T>) -> Result<T> {
+    r.map_err(|e| format!("{}: {e}", path.display()))
+}
+/// Check each existing component, including the parent directories of optional files.
+pub(crate) fn path(root: &Path, rel: &str) -> Result<PathBuf> {
+    if !safe_file(rel) {
+        return Err(format!("invalid relative path '{rel}'"));
+    }
+    let mut cur = root.to_owned();
+    let mut names = rel.split('/').peekable();
+    while let Some(name) = names.next() {
+        cur.push(name);
+        match fs::symlink_metadata(&cur) {
+            Ok(m) if m.is_symlink() => {
+                return Err(format!("{}: symbolic links are unsupported", cur.display()));
+            }
+            Ok(m) if names.peek().is_some() && !m.is_dir() => {
+                return Err(format!("{}: expected a directory", cur.display()));
+            }
+            Ok(_) => {}
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => return at(&cur, Err(e)),
+        }
+    }
+    Ok(cur)
+}
+pub(crate) fn read(p: &Path, limit: usize) -> Result<Vec<u8>> {
+    let f = at(p, File::open(p))?;
+    let m = at(p, f.metadata())?;
+    if !m.is_file() || m.len() > limit as u64 {
+        return Err(format!(
+            "{}: expected a regular file within {limit} bytes",
+            p.display()
+        ));
+    }
+    read_bounded(p, f, limit)
+}
+fn read_bounded(p: &Path, file: impl Read, limit: usize) -> Result<Vec<u8>> {
+    let mut b = Vec::new();
+    at(
+        p,
+        file.take((limit as u64).saturating_add(1))
+            .read_to_end(&mut b),
+    )?;
+    if b.len() > limit {
+        return Err(format!("{}: exceeds {limit} bytes", p.display()));
+    }
+    Ok(b)
+}
+pub(crate) fn text(p: &Path, limit: usize) -> Result<String> {
+    String::from_utf8(read(p, limit)?).map_err(|e| format!("{}: {e}", p.display()))
+}
+fn utf8_name(dir: &Path, name: OsString) -> Result<String> {
+    name.into_string()
+        .map_err(|_| format!("{}: non-UTF-8 filename", dir.display()))
+}
+pub(crate) fn entries(dir: &Path) -> Result<Vec<(String, bool)>> {
+    let mut files = Vec::new();
+    for entry in at(dir, fs::read_dir(dir))? {
+        let e = at(dir, entry)?;
+        let t = at(dir, e.file_type())?;
+        let name = utf8_name(dir, e.file_name())?;
+        if !safe_file(&name) || !(t.is_file() || t.is_dir()) {
+            return Err(format!(
+                "{}: expected a portable filename and regular file or directory",
+                e.path().display()
+            ));
+        }
+        files.push((name, t.is_dir()))
+    }
+    files.sort();
+    Ok(files)
+}
+pub(crate) fn walk(dir: &Path) -> Result<Vec<String>> {
+    scan_tree(dir, 6000)
+}
+fn scan_tree(dir: &Path, limit: usize) -> Result<Vec<String>> {
+    fn scan(
+        dir: &Path,
+        prefix: &str,
+        out: &mut Vec<String>,
+        depth: usize,
+        limit: usize,
+    ) -> Result<()> {
+        if depth > 16 {
+            return Err(format!("{}: excessive directory nesting", dir.display()));
+        }
+        for (n, d) in entries(dir)? {
+            let rel = format!("{prefix}{n}");
+            if d {
+                scan(&dir.join(n), &format!("{rel}/"), out, depth + 1, limit)?
+            } else {
+                out.push(rel)
+            }
+            if out.len() > limit {
+                return Err("too many assets".into());
+            }
+        }
+        Ok(())
+    }
+    let mut out = Vec::new();
+    scan(dir, "", &mut out, 0, limit)?;
+    Ok(out)
+}
+pub(crate) fn exclusive(root: &Path, rel: &str, bytes: &[u8]) -> Result<()> {
+    create_with(root, rel, |f| f.write_all(bytes))
+}
+fn create_with(
+    root: &Path,
+    rel: &str,
+    write: impl FnOnce(&mut File) -> io::Result<()>,
+) -> Result<()> {
+    let p = path(root, rel)?;
+    let dir = p.parent().ok_or("missing output parent")?;
+    at(dir, fs::create_dir_all(dir))?;
+    let mut f = at(&p, File::create_new(&p))?;
+    let result = write(&mut f).and_then(|_| f.sync_all());
+    drop(f);
+    if result.is_err() {
+        let _ = fs::remove_file(&p);
+    }
+    at(&p, result)
+}
+#[cfg(test)]
+#[path = "tests/fsutil.rs"]
+mod tests;

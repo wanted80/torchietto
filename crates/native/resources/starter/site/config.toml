@@ -1,0 +1,10 @@
+title = "My Torchietto"
+sitename = "My Torchietto"
+author = "Your Name"
+description = "A personal collection of articles."
+url = "https://example.com"
+language = "en"
+
+[home]
+articles = 10
+tags = 21

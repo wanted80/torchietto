@@ -1,0 +1,16 @@
+<header class="content-header">
+  <p class="eyebrow">Archive</p>
+  <h1>{{title}}</h1>
+  <p>Every article on {{site.title}}.</p>
+</header>
+
+<section aria-label="{{title}}">
+  <ul class="article-list">
+    {{#each articles}}
+      {{> partials/article-card.html}}
+    {{/each}}
+  </ul>
+  {{#if articles}}{{else}}
+    <p class="empty-state">No articles have been published yet.</p>
+  {{/if}}
+</section>

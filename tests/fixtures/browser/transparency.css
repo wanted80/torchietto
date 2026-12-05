@@ -1,0 +1,8 @@
+@layer overrides {
+    :root {
+        --color-header-background: light-dark(#ddeeff, #223344);
+        --color-navigation-background: light-dark(#eeeeff, #112233);
+        --opacity-header-background: 50%;
+        --opacity-navigation-background: 100%;
+    }
+}
