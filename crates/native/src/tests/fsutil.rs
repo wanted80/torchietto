@@ -9,7 +9,10 @@ fn bounded_reads_and_failed_writes_keep_files_consistent()
     let file = root.join("document");
     assert!(path(root, "../document").is_err());
     exclusive(root, "document", b"first")?;
-    assert!(path(root, "document/nested").is_err());
+    assert_eq!(
+        path(root, "document/nested"),
+        Err(format!("{}: expected a directory", file.display()))
+    );
     assert!(exclusive(root, "document", b"second").is_err());
     assert!(read(&file, 4).is_err());
     assert!(read_bounded(&file, &b"growing"[..], 6).is_err());
@@ -34,20 +37,32 @@ fn bounded_reads_and_failed_writes_keep_files_consistent()
 
 #[cfg(unix)]
 #[test]
-fn directories_reject_symlinks_and_non_utf8_names()
+fn directories_reject_symlinks_and_report_lookup_errors()
 -> std::result::Result<(), Box<dyn std::error::Error>> {
-    use std::{
-        ffi::OsStr,
-        os::unix::{ffi::OsStrExt, fs::symlink},
-    };
+    use std::os::unix::fs::symlink;
     let dir = TempDir::new()?;
     let root = &dir.path;
     symlink("missing", root.join("link"))?;
     assert!(path(root, "link").is_err_and(|error| error.contains("symbolic links")));
     assert!(entries(root).is_err_and(|error| error.contains("regular file")));
-    fs::remove_file(root.join("link"))?;
-    fs::write(root.join(OsStr::from_bytes(b"bad\xff")), b"")?;
-    assert!(entries(root).is_err_and(|error| error.contains("non-UTF-8")));
+    symlink("cycle", root.join("cycle"))?;
+    assert!(path(&root.join("cycle"), "child").is_err());
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn entries_require_utf8_names() -> std::result::Result<(), Box<dyn std::error::Error>> {
+    use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
+    let dir = TempDir::new()?;
+    let root = &dir.path;
+    let name = OsStr::from_bytes(b"bad\xff");
+    assert!(utf8_name(root, name.to_owned()).is_err_and(|error| error.contains("non-UTF-8")));
+    #[cfg(target_os = "linux")]
+    {
+        fs::write(root.join(name), b"")?;
+        assert!(entries(root).is_err_and(|error| error.contains("non-UTF-8")));
+    }
     Ok(())
 }
 

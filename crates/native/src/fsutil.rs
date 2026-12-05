@@ -1,4 +1,5 @@
 use std::{
+    ffi::OsString,
     fs::{self, File},
     io::{self, Read, Write},
     path::{Path, PathBuf},
@@ -14,11 +15,15 @@ pub(crate) fn path(root: &Path, rel: &str) -> Result<PathBuf> {
         return Err(format!("invalid relative path '{rel}'"));
     }
     let mut cur = root.to_owned();
-    for name in rel.split('/') {
+    let mut names = rel.split('/').peekable();
+    while let Some(name) = names.next() {
         cur.push(name);
         match fs::symlink_metadata(&cur) {
             Ok(m) if m.is_symlink() => {
                 return Err(format!("{}: symbolic links are unsupported", cur.display()));
+            }
+            Ok(m) if names.peek().is_some() && !m.is_dir() => {
+                return Err(format!("{}: expected a directory", cur.display()));
             }
             Ok(_) => {}
             Err(e) if e.kind() == io::ErrorKind::NotFound => {}
@@ -53,15 +58,16 @@ fn read_bounded(p: &Path, file: impl Read, limit: usize) -> Result<Vec<u8>> {
 pub(crate) fn text(p: &Path, limit: usize) -> Result<String> {
     String::from_utf8(read(p, limit)?).map_err(|e| format!("{}: {e}", p.display()))
 }
+fn utf8_name(dir: &Path, name: OsString) -> Result<String> {
+    name.into_string()
+        .map_err(|_| format!("{}: non-UTF-8 filename", dir.display()))
+}
 pub(crate) fn entries(dir: &Path) -> Result<Vec<(String, bool)>> {
     let mut files = Vec::new();
     for entry in at(dir, fs::read_dir(dir))? {
         let e = at(dir, entry)?;
         let t = at(dir, e.file_type())?;
-        let name = e
-            .file_name()
-            .into_string()
-            .map_err(|_| format!("{}: non-UTF-8 filename", dir.display()))?;
+        let name = utf8_name(dir, e.file_name())?;
         if !safe_file(&name) || !(t.is_file() || t.is_dir()) {
             return Err(format!(
                 "{}: expected a portable filename and regular file or directory",
