@@ -1,0 +1,82 @@
+name: Publish to crates.io
+on:
+  repository_dispatch:
+    types: [publish-crates]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published GitHub release tag
+        required: true
+        type: string
+
+permissions:
+  contents: read
+concurrency:
+  group: crates-io-${{ inputs.tag || github.event.client_payload.tag }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-26.04
+    environment: crates-io
+    env:
+      RELEASE_TAG: ${{ inputs.tag || github.event.client_payload.tag }}
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target
+    steps:
+      - name: Verify the published release
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$RELEASE_TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          gh release view "$RELEASE_TAG" --json isImmutable,isDraft,isPrerelease \
+            --jq '.isImmutable and (.isDraft | not) and (.isPrerelease | not)' | grep -Fx true
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ env.RELEASE_TAG }}
+          path: release
+          persist-credentials: false
+      - name: Package the tagged workspace and identify missing versions
+        id: plan
+        shell: bash
+        run: |
+          toolchain=$(cd release && rustup show active-toolchain)
+          toolchain=${toolchain%% *}
+          echo "RUSTUP_TOOLCHAIN=$toolchain" >> "$GITHUB_ENV"
+          cargo +"$toolchain" package --manifest-path release/Cargo.toml --workspace --locked --registry crates-io
+
+          version=${RELEASE_TAG#v}
+          pending=()
+          shopt -s failglob
+          for archive in "$CARGO_TARGET_DIR"/package/*.crate; do
+            file=${archive##*/}
+            [[ "$file" == *-"$version".crate ]] || { echo "$file does not match $RELEASE_TAG" >&2; exit 1; }
+            crate=${file%"-$version.crate"}
+            response="$RUNNER_TEMP/crates-io-version.json"
+            status=$(curl --silent --show-error --retry 3 --output "$response" --write-out '%{http_code}' \
+              --user-agent 'Torchietto publisher (https://github.com/wanted80/torchietto)' \
+              "https://crates.io/api/v1/crates/$crate/$version")
+            case "$status" in
+              404) pending+=("$crate") ;;
+              200)
+                checksum=$(sha256sum "$archive" | cut -d' ' -f1)
+                jq -e --arg checksum "$checksum" '.version | .checksum == $checksum and .yanked == false' "$response" >/dev/null \
+                  || { echo "$crate $version is yanked or differs from the tagged package" >&2; exit 1; }
+                echo "$crate $version is already published"
+                ;;
+              *) echo "crates.io returned HTTP $status for $crate $version" >&2; exit 1 ;;
+            esac
+          done
+          echo "pending=${pending[*]}" >> "$GITHUB_OUTPUT"
+      - name: Publish missing versions
+        if: steps.plan.outputs.pending != ''
+        env:
+          PENDING: ${{ steps.plan.outputs.pending }}
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+        run: |
+          : "${CARGO_REGISTRY_TOKEN:?Missing crates.io publishing credential}"
+          read -ra crates <<< "$PENDING"
+          packages=()
+          for crate in "${crates[@]}"; do packages+=(-p "$crate"); done
+          cargo publish --manifest-path release/Cargo.toml --locked --registry crates-io "${packages[@]}"

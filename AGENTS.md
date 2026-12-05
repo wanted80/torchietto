@@ -25,3 +25,9 @@ cargo build --release --locked --offline
 ```
 
 Use Rust integration tests for architecture, CLI behavior, and release checks. Use Python Playwright for browser tests. Use isolated temporary workspaces for publication tests. Exercise malformed input, Unicode paths, and recovery after interrupted writes. Keep commits focused and use Conventional Commits.
+
+## Git
+
+- Commits should be atomic: include only one coherent change or fix, and do not mix unrelated work.
+- Commit messages should be succinct and describe the change being made.
+- Use Conventional Commits: `<type>(<optional scope>): <description>`.

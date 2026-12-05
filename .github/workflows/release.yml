@@ -72,3 +72,4 @@ jobs:
           sha256sum --check "${sums[@]}"
           gh release upload "$RELEASE_TAG" ./* --clobber
           gh release edit "$RELEASE_TAG" --draft=false --verify-tag
+          gh api --method POST "repos/$GH_REPO/dispatches" -f event_type=publish-crates -f "client_payload[tag]=$RELEASE_TAG"
