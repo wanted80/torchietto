@@ -2,7 +2,7 @@
 
 ## Install with Cargo
 
-Once Torchietto is published on crates.io, install the CLI with Rust 1.100.1 or later.
+Install the CLI from crates.io with Rust 1.100.1 or later.
 
 ```sh
 cargo install torchietto --locked
@@ -16,6 +16,31 @@ Choose the archive for your operating system and CPU from the project's releases
 
 Download the adjacent `.sha256` file for the same archive. In the download directory, run `sha256sum -c <archive>.sha256` on Linux or `shasum -a 256 -c <archive>.sha256` on macOS. In PowerShell, compare `(Get-FileHash <archive> -Algorithm SHA256).Hash` with the first field of the checksum file. Extract the archive and place `torchietto` or `torchietto.exe` on your PATH. Run `torchietto --version`.
 
+## Set up Torchietto in GitHub Actions
+
+Add the setup action after checkout and before your build steps. Replace `<release-commit-sha>` with the full commit SHA of a release that includes the setup action. Replace `vX.Y.Z` in the comment with that release's tag. [Torchietto releases](https://github.com/wanted80/torchietto/releases)
+
+```yaml
+- name: Set up Torchietto
+  id: torchietto
+  uses: wanted80/torchietto@<release-commit-sha> # vX.Y.Z
+- run: torchietto validate
+- run: torchietto build
+```
+
+The action selects the binary for the runner, verifies the release archive's SHA-256 checksum, and adds the extracted executable to `PATH` for subsequent steps. It supports Linux, macOS, and Windows runners on x86-64 and ARM64. For self-hosted runners, make Python 3 available on `PATH`. The installed version is available as `${{ steps.torchietto.outputs.version }}`.
+
+To receive upgrade pull requests, enable the `github-actions` ecosystem in `.github/dependabot.yml`. If your repository already tracks GitHub Actions through Dependabot, its existing configuration covers this reference.
+
+```yaml
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+```
+
 ## First site
 
 Run `torchietto init` in your site's source directory. It creates `content/articles/`, `content/pages/`, and a starter `site/config.toml`. Existing files are preserved. Set your identity and deployment URL, then create and complete a page. See the [README walkthrough](README.md#quick-start).
@@ -26,7 +51,7 @@ Run `torchietto init` in your site's source directory. It creates `content/artic
 
 Preview serves a private snapshot. Each valid edit reloads the open page. An invalid edit displays its diagnostic in the browser and terminal while the last valid snapshot stays available. Run `torchietto build` when you want to write `public/` for deployment.
 
-Copy [the Pages example](examples/github-pages.yml) into your content repository as `.github/workflows/pages.yml`. It installs the version in `TORCHIETTO_VERSION` from crates.io with locked dependencies. To upgrade, set it to the published version you want.
+Copy [the Pages example](examples/github-pages.yml) into your content repository as `.github/workflows/pages.yml`. It installs the version in `TORCHIETTO_VERSION` from crates.io with locked dependencies. To upgrade, set it to the published version you want. To use the setup action with this example, replace the `Install Torchietto from crates.io` step with the setup step above.
 
 Set `site/config.toml`'s URL to your Pages origin plus repository path, or to your custom domain. Select GitHub Actions as the Pages source. Pull requests validate and build. A successful main build deploys `public/`. Source visibility and Pages visibility are configured separately on GitHub.
 

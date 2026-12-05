@@ -1,0 +1,21 @@
+name: Setup Torchietto
+description: Verify and install the Torchietto executable from this release.
+outputs:
+  version:
+    description: The installed Torchietto version.
+    value: ${{ steps.install.outputs.version }}
+runs:
+  using: composite
+  steps:
+    - name: Install Torchietto
+      id: install
+      shell: python
+      env:
+        TORCHIETTO_ACTION_PATH: ${{ github.action_path }}
+      run: |
+        import os
+        from pathlib import Path
+        from runpy import run_path
+
+        action_path = Path(os.environ["TORCHIETTO_ACTION_PATH"])
+        run_path(str(action_path / "tools/setup_action.py"), run_name="__main__")

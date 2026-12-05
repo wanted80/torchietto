@@ -109,6 +109,8 @@ jobs:
       - run: cargo test --release --locked --offline --target "$TARGET" --test contracts
       - name: Exercise the CLI from a clean archive install
         run: cargo xtask package "$TARGET" "$RELEASE_TAG"
+      - name: Test the setup action with the release archive
+        run: python -m unittest discover -s tests -p test_setup_action.py
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: native-${{ matrix.target }}
