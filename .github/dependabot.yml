@@ -1,0 +1,21 @@
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directories:
+      - "/"
+      - "/examples"
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: ci
+  - package-ecosystem: cargo
+    directory: "/"
+    schedule:
+      interval: weekly
+    allow:
+      - dependency-type: all
+    # Resolve updates from crates.io. The checkout uses this file for offline builds.
+    exclude-paths:
+      - ".cargo/config.toml"
+    commit-message:
+      prefix: "chore(deps)"

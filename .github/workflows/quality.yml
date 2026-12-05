@@ -1,0 +1,116 @@
+name: Quality
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call:
+    inputs:
+      revision:
+        type: string
+        required: true
+      tag:
+        type: string
+        required: true
+permissions:
+  contents: read
+
+jobs:
+  engine:
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.revision || github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Check the first release version and compiler pin when a PR changes the release manifest
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: |
+          if git diff --quiet HEAD^1 HEAD -- .release-please-manifest.json; then exit 0; fi
+          if git show HEAD^1:.release-please-manifest.json 2>/dev/null | jq -e '.["."] == "0.0.0"' >/dev/null; then
+            jq -e '.["."] == "1.0.0" or error("The first release must be 1.0.0. Use a Release-As: 1.0.0 commit trailer on main.")' .release-please-manifest.json
+          fi
+          curl --fail --silent --show-error https://static.rust-lang.org/dist/channel-rust-stable.toml -o "$RUNNER_TEMP/stable.toml"
+          python3 - "$RUNNER_TEMP/stable.toml" <<'PY'
+          import sys, tomllib
+          from pathlib import Path
+          stable = tomllib.loads(Path(sys.argv[1]).read_text())["pkg"]["rust"]["version"].split()[0]
+          pin = tomllib.loads(Path("rust-toolchain.toml").read_text())["toolchain"]["channel"]
+          assert stable == pin, f"Update the compiler and devcontainer pins before tagging: {pin} -> {stable}"
+          PY
+      - run: rustup show active-toolchain
+      - run: rustup target add thumbv7em-none-eabi
+      - run: rustup component add llvm-tools-preview
+      - run: cargo fmt --all --check
+      - run: cargo check --locked --offline -p torchietto-model -p torchietto-theme --target thumbv7em-none-eabi
+      - run: cargo clippy --workspace --locked --offline --all-targets --all-features -- -D warnings
+      - run: cargo test --workspace --locked --offline --all-features
+      - run: cargo doc --workspace --no-deps --locked --offline
+        env:
+          RUSTDOCFLAGS: -D warnings
+      - run: cargo build --release --locked --offline
+      - run: cargo test --release --test contracts --locked --offline
+      - run: cargo test --locked --test release packaged_cli_builds_a_new_site -- --ignored --nocapture
+      - run: cargo test --locked --offline --test mutations -- --ignored --nocapture
+      - run: cargo xtask coverage
+      - run: cat target/coverage/report.txt >> "$GITHUB_STEP_SUMMARY"
+      - run: cargo bench --bench publication --locked --offline | tee -a "$GITHUB_STEP_SUMMARY"
+        shell: bash
+      - name: Validate release configuration
+        run: |
+          jq -e '.draft and .["force-tag-creation"] and (.["include-component-in-tag"] | not) and .["include-v-in-tag"]' release-please-config.json
+          ! grep -Eq '^[[:space:]]*release-type:' .github/workflows/release-please.yml
+      - name: Build bundled demo
+        working-directory: demo
+        run: |
+          ../target/release/torchietto validate
+          ../target/release/torchietto build
+  browsers:
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.revision || github.sha }}
+          persist-credentials: false
+      - run: cargo build --release --locked --offline
+      - run: |
+          python3 -m venv "$RUNNER_TEMP/browser"
+          "$RUNNER_TEMP/browser/bin/pip" install -r .devcontainer/browser-requirements.txt
+          "$RUNNER_TEMP/browser/bin/python" -m playwright install --with-deps chromium firefox webkit
+          "$RUNNER_TEMP/browser/bin/python" tests/browser/run.py target/release/torchietto
+  archives:
+    name: Native archive / ${{ matrix.target }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-26.04, target: x86_64-unknown-linux-musl }
+          - { os: ubuntu-26.04-arm, target: aarch64-unknown-linux-musl }
+          - { os: macos-15-intel, target: x86_64-apple-darwin }
+          - { os: macos-15, target: aarch64-apple-darwin }
+          - { os: windows-2025, target: x86_64-pc-windows-msvc }
+          - { os: windows-11-arm, target: aarch64-pc-windows-msvc }
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      TARGET: ${{ matrix.target }}
+      RELEASE_TAG: ${{ inputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.revision || github.sha }}
+          persist-credentials: false
+      - run: rustup target add "$TARGET"
+      - run: cargo test --workspace --locked --offline
+      - run: cargo build --release --locked --offline --target "$TARGET"
+      - run: cargo test --release --locked --offline --target "$TARGET" --test contracts
+      - name: Exercise the CLI from a clean archive install
+        run: cargo xtask package "$TARGET" "$RELEASE_TAG"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: native-${{ matrix.target }}
+          path: target/archives/*
+          if-no-files-found: error

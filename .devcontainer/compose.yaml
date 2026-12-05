@@ -1,0 +1,21 @@
+name: torchietto-dev
+services:
+  dev: &development
+    build: .
+    working_dir: /work
+    user: "${TORCHIETTO_UID:-1000}:${TORCHIETTO_GID:-1000}"
+    environment:
+      HOME: /tmp
+      CARGO_HOME: /tmp/cargo
+    volumes:
+      - ..:/work
+    ports:
+      - "127.0.0.1:8080:8080"
+  browser-tests:
+    <<: *development
+    profiles: [test]
+    build:
+      context: .
+      target: browser-tests
+    ports: []
+    command: ["bash", "-ec", "cargo build --release --locked --offline && /opt/browser-tests/bin/python tests/browser/run.py target/release/torchietto"]

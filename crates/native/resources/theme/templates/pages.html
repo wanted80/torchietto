@@ -1,0 +1,16 @@
+<header class="content-header">
+  <p class="eyebrow">Directory</p>
+  <h1>{{title}}</h1>
+  <p>Every permanent page on {{site.title}}.</p>
+</header>
+
+<section aria-label="{{title}}">
+  <ul class="page-list">
+    {{#each pages}}
+      {{> partials/page-card.html}}
+    {{/each}}
+  </ul>
+  {{#if pages}}{{else}}
+    <p class="empty-state">No pages have been published yet.</p>
+  {{/if}}
+</section>

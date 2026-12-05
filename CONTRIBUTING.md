@@ -1,0 +1,86 @@
+# Contributing to Torchietto
+
+## Development environment
+
+Open this checkout in a Dev Container or use the Compose definition under `.devcontainer/`. From the project root on Linux or macOS:
+
+```sh
+export TORCHIETTO_UID=$(id -u) TORCHIETTO_GID=$(id -g)
+docker compose -f .devcontainer/compose.yaml run --build --rm dev bash
+```
+
+Inside the container, build the executable and try it against the demo.
+
+```sh
+cargo build --release --locked --offline
+(cd demo && ../target/release/torchietto validate && ../target/release/torchietto build)
+```
+
+The authoring workflow uses the native executable. Container configuration belongs under `.devcontainer/`.
+
+## Architecture and verification
+
+The root executable delegates to `crates/native` for process, filesystem and network operations. `crates/model` handles Markdown, slugs, routes and the JSON used by tooling. `crates/theme` compiles templates and renders escaped output. Both portable libraries build for bare metal with `core` and `alloc`. The native build script embeds the starter workspace and default theme. The native layer reads site settings and Markdown front matter directly with the same `toml` crate that Cargo uses, with only parsing enabled. Its locked dependencies in `vendor/` support offline builds.
+
+Dependabot checks direct and transitive Cargo dependencies weekly. On a Cargo update PR, run `cargo vendor --locked vendor` in the development container and commit the refreshed `vendor/` directory on the same branch. CI builds that snapshot offline.
+
+Run the workspace checks in [AGENTS.md](AGENTS.md). `cargo test --workspace` checks Cargo’s resolved build, development and runtime dependencies, runs the CLI against isolated sites, and exercises the type boundaries with compile-fail tests. The CLI and browser suites share the journal in `tests/fixtures/journal/`.
+
+```sh
+cargo check --locked --offline -p torchietto-model -p torchietto-theme --target thumbv7em-none-eabi
+cargo test --release --locked --offline --test contracts
+cargo test --locked --offline --test mutations -- --ignored --nocapture
+cargo xtask coverage
+cargo bench --locked --offline --bench publication
+```
+
+The mutation check inserts faults into a temporary checkout. Each named regression must pass before its edit and fail afterward. The Linux suite also verifies that losing preview counters or adding an uncovered executable line fails the coverage gate.
+
+`cargo xtask coverage` requires 100% executable Rust line coverage for the CLI, model, renderer and native publisher on the development container’s Linux target. It merges unit and integration test profiles and separately checks the counters from the terminated preview server. Read `target/coverage/report.txt` for the per-file totals, `lines.txt` for individual lines and `coverage.lcov` for tooling.
+The benchmark reports median elapsed time over seven clean builds and seven one-file theme edits on the demo.
+
+## Browser regressions
+
+From the repository root, build and run the complete browser suite in its development container. Chromium also reruns the navigation and theme-preference tests against two altered copies of the published script.
+
+```sh
+docker compose -f .devcontainer/compose.yaml run --build --rm browser-tests
+```
+
+The suite builds temporary sites using the release executable and serves their published output under `/notes/` on loopback. Python Playwright drives Chromium, Firefox, and WebKit serially. Each scenario gets a fresh browser context. External requests, page errors, and HTTP errors fail the test.
+
+The navigation cases exercise keyboard and touch input, modal focus and scroll restoration, JavaScript-disabled navigation, and the 1024-pixel breakpoint. The presentation cases measure rendered contrast and focus visibility, author overrides, print styles, translucency and opaque fallbacks, and motion preferences. They also load the site's compiled CSS, images, and dynamic modules. Native reduced-transparency emulation uses Chromium's DevTools Protocol. Firefox and WebKit report that one case as skipped.
+
+CI runs the same `tests/browser/run.py` entry point and installs its Python binding from `.devcontainer/browser-requirements.txt`. In a prepared development environment, append `--engine firefox` to `python tests/browser/run.py target/release/torchietto` to investigate one browser.
+
+## Pull requests and releases
+
+Use focused Conventional Commits. Explain the affected author workflow and include the relevant fixture or verification result in your pull request. Consult the pinned contributor skill before changing Rust code.
+
+Release Please maintains the release PR on `main` using `RELEASE_PLEASE_TOKEN` and manifest mode. For the first release, include the following trailer after a blank line in a Conventional Commit on `main`. The pinned Rust release strategy otherwise starts at `0.1.0`.
+
+```text
+Release-As: 1.0.0
+```
+
+Once `v1.0.0` is tagged, Release Please calculates subsequent versions from commits. Merging a release PR creates a tagged draft. The reusable binaries workflow checks that the draft is mutable, verifies the exact tagged commit, and builds archives on x86-64 and ARM64 runners for Linux, macOS, and Windows. Each runner extracts the archive into a fresh directory, checks its version and checksum, and uses the installed executable to initialize, validate, and build a site. Publication follows successful quality, browser and archive jobs. A failed draft can be retried by dispatching the binaries workflow with its tag.
+
+To exercise an archive locally, build the release for its target and run `cargo xtask package TARGET`. This uses the host archiver and SHA-256 utility and smoke-tests the extracted executable and bundled demo. The contributor commands live under `tools/xtask/`.
+
+### Publish the Cargo packages
+
+The CLI, model, theme and native publisher ship as four crates. The starter and theme assets live in `crates/native/resources/`. Run the same package and starter-site check as CI from the workspace:
+
+```sh
+cargo test --locked --test release packaged_cli_builds_a_new_site -- --ignored --nocapture
+```
+
+For a release, run the dry run below from the checkout's parent directory with the project's pinned toolchain. This lets Cargo use the crates.io index for publication while the checkout uses `vendor/` for development.
+
+```sh
+cargo publish --manifest-path torchietto/Cargo.toml --workspace --locked --registry crates-io --dry-run
+```
+
+When ready to upload the tagged release, authenticate to crates.io and repeat the command without `--dry-run`. Cargo publishes the workspace in dependency order. Users install the CLI with `cargo install torchietto --locked`.
+
+Before merging a release PR compare `rust-toolchain.toml` with upstream stable. Refresh the compiler version in the workspace manifests and the pinned image and digest under `.devcontainer/` together, then rerun the gates. Quality checks the upstream stable manifest when a pull request changes the release manifest. Release builds and retries use the compiler pinned in the tagged revision.

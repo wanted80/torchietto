@@ -1,0 +1,5 @@
+@layer overrides {
+    .site-header, .site-navigation { background: rgb(20 40 60); backdrop-filter: none; }
+    .icon-button, .menu-link, .button-link, .tag-list a { background: rgb(70 80 90); color: rgb(255 255 255); transition: none; }
+    .site-main { border-radius: 9px; }
+}

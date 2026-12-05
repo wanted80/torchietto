@@ -1,0 +1,8 @@
+* text=auto eol=lf
+# Preserve upstream bytes checked by Cargo.
+/vendor/** -text !eol
+*.woff2 binary
+*.webp binary
+*.png binary
+*.ico binary
+*.jpg binary

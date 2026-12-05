@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="4 0 64 64"
+     role="img" aria-labelledby="title description">
+  <title id="title">Torchietto printing press</title>
+  <desc id="description">A teal hand press feeds a copper sheet over the edge of its bed.
+    The turned edge of the sheet forms a paragraph mark.</desc>
+  <g fill="#367f79">
+    <path d="M22 13 41 7l1.5 4.5-19 6z"/>
+    <circle cx="22" cy="15" r="3.5"/>
+    <circle cx="42" cy="9" r="3.5"/>
+    <path d="M29 12h6v22h-6z"/>
+    <path d="M10 19h40v7H24a5 5 0 0 0-5 5v15a4 4 0 0 0 4 4h26v6H10v-6h3V26h-3z"/>
+    <path d="M28 32h8l6 5v3H22v-3z"/>
+  </g>
+  <path fill="#ba5936" d="M22 43h19c3.5 0 6-4 10.5-4H63v2.5h-1.5V56h-3V41.5H56V56h-3v-6.7
+    c-3.6-.4-5.8-2.1-6.8-4.4-1.8 1.3-3.2 2.1-5.2 2.1H22z"/>
+</svg>

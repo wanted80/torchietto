@@ -1,0 +1,15 @@
+title = "Torchietto"
+sitename = "Torchietto"
+author = "Torchietto"
+description = "Your writing, your repository, your static website. Learn to publish with Torchietto."
+url = "https://wanted80.github.io/torchietto"
+language = "en"
+
+[home]
+articles = 10
+tags = 21
+
+[[profiles]]
+label = "GitHub"
+url = "https://github.com/wanted80/torchietto"
+icon = "github"

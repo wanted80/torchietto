@@ -1,0 +1,9 @@
+{
+  "name": "Torchietto development",
+  "dockerComposeFile": "compose.yaml",
+  "service": "dev",
+  "workspaceFolder": "/work",
+  "overrideCommand": true,
+  "shutdownAction": "stopCompose",
+  "forwardPorts": [8080]
+}

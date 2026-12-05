@@ -1,0 +1,16 @@
+<header class="content-header">
+  <p class="eyebrow">Topics</p>
+  <h1>{{title}}</h1>
+  <p>Every topic on {{site.title}}.</p>
+</header>
+
+<section aria-label="{{title}}">
+  <ul class="tag-grid tag-index">
+    {{#each tags}}
+      {{> partials/tag-usage.html}}
+    {{/each}}
+  </ul>
+  {{#if tags}}{{else}}
+    <p class="empty-state">No tags are available yet.</p>
+  {{/if}}
+</section>

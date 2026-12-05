@@ -1,0 +1,24 @@
+#torchietto-preview-error {
+  position: fixed;
+  inset: auto 1rem 1rem;
+  z-index: 2147483647;
+  box-sizing: border-box;
+  max-width: 56rem;
+  margin-inline: auto;
+  padding: 1rem;
+  border: 2px solid #ffb4a9;
+  border-radius: 0.5rem;
+  background: #271b1a;
+  color: #fff3f1;
+  font: 1rem/1.5 system-ui, sans-serif;
+}
+
+#torchietto-preview-error[hidden] { display: none; }
+#torchietto-preview-error button { float: right; }
+#torchietto-preview-error pre {
+  max-height: 30vh;
+  overflow: auto;
+  margin: 0.5rem 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

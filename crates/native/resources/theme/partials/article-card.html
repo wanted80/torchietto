@@ -1,0 +1,11 @@
+{{! scope item}}
+<li>
+  <article>
+    <h2><a href="{{url}}">{{title}}</a></h2>
+    {{#if date}}
+      <time datetime="{{date}}">{{date_label}}</time>
+    {{/if}}
+    <p>{{description}}</p>
+    {{> partials/tag-list.html}}
+  </article>
+</li>

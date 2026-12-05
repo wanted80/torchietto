@@ -1,0 +1,49 @@
+use super::*;
+#[test]
+fn validates_dates_and_routes() -> Result<(), String> {
+    assert!(valid_date("2000-02-29"));
+    for date in [
+        "1900-02-29",
+        "2026-02-29",
+        "0000-01-01",
+        "2026-13-01",
+        "2026-01-00",
+        "2026-1-01",
+    ] {
+        assert!(!valid_date(date), "{date}")
+    }
+    for slug in ["articles", "-about", "a--b", "A", "../", "é"] {
+        assert!(Slug::parse(slug).is_err())
+    }
+    assert_eq!(
+        Route::tag("Caffè 東京")?.as_str(),
+        "/tags/caff%C3%A8-%E6%9D%B1%E4%BA%AC/"
+    );
+    assert!(normalized_path("/%2e%2e/top").is_err());
+    assert!(decode("%2f").is_err());
+    Ok(())
+}
+#[test]
+fn rejects_invalid_json_and_roundtrips_unicode() -> Result<(), String> {
+    for raw in [
+        r#"{"a":1,"a":2}"#,
+        "[01]",
+        "false true",
+        r#""\uD800""#,
+        "[1,]",
+    ] {
+        assert!(json::parse(raw).is_err(), "{raw}")
+    }
+    let v = json::parse(r#"["\ud83d\udc1d","\"<&",true,-1.2e3]"#)?;
+    assert_eq!(json::parse(&v.to_string())?, v);
+    Ok(())
+}
+
+#[test]
+fn normalizes_relative_segments_and_boundary_dates() -> Result<(), String> {
+    assert_eq!(normalized_path("/x/./y/../")?, "/x/");
+    assert_eq!(normalized_path("/x/name")?, "/x/name");
+    assert!(valid_date("2026-04-30"));
+    assert!(valid_date("2026-02-28"));
+    Ok(())
+}

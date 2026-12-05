@@ -1,0 +1,6 @@
+/target/
+/public/
+/.torchietto-*
+__pycache__/
+/demo/public/
+/demo/.torchietto-*

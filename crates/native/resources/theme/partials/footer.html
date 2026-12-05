@@ -1,0 +1,27 @@
+<footer class="site-footer">
+  {{#if profiles}}
+    <nav class="profile-links" aria-label="Profiles">
+      {{#each profiles}}
+        <a rel="me" href="{{url}}"{{#if visible_label}}{{else}} aria-label="{{url}}"{{/if}}>
+          {{#if icon_path}}
+            <svg class="profile-icon" viewBox="{{icon_view_box}}" aria-hidden="true" focusable="false">
+              <path fill-rule="evenodd" d="{{icon_path}}"/>
+            </svg>
+          {{/if}}
+          {{#if visible_label}}<span>{{visible_label}}</span>{{/if}}
+        </a>
+      {{/each}}
+    </nav>
+  {{/if}}
+
+  <p><a href="{{base_path}}/llms.txt">llms.txt</a></p>
+  <p class="site-footer-row">
+    <span>Generated and published with</span>
+    <span class="visually-hidden">love</span>
+    <svg class="site-footer-heart" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+      <path d="M12 21 3.4 12.5a5.5 5.5 0 0 1 7.8-7.8l.8.8.8-.8a5.5 5.5 0 0 1 7.8 7.8Z"/>
+    </svg>
+    <span>by</span>
+    <span class="site-footer-link"><a href="https://github.com/wanted80/torchietto"><span>Torchietto</span></a>.</span>
+  </p>
+</footer>

@@ -1,0 +1,20 @@
+[package]
+name = "torchietto-native"
+include = ["/src/**", "/build.rs", "/resources/**", "/licenses/**", "/LICENSE"]
+version = "1.0.0"
+readme.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Native authoring, validation, publication and preview for Torchietto"
+repository.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+toml = { version = "1.2", default-features = false, features = ["parse"] }
+torchietto-model = { path = "../model", version = "1.0.0" }
+torchietto-theme = { path = "../theme", version = "1.0.0" }

@@ -1,0 +1,42 @@
+use super::*;
+#[test]
+fn incomplete_inline_markers_remain_literal() {
+    for s in ["label\ncontinued]", "unclosed", "a ` `", "a `"] {
+        assert_eq!(label_end(s), None, "{s}");
+    }
+    for tail in ["x`", "![a]", "[incomplete", "*"] {
+        assert_eq!(style_end(tail, "**"), None, "{tail}");
+    }
+    assert!(inlines("nested", 3, 17).is_err_and(|error| error.contains("line 3: inline nesting")));
+}
+
+#[test]
+fn inline_delimiters_preserve_complete_spans_during_style_scans() -> Result<(), String> {
+    let source = "a *italic* **bold** ~~old~~ *read [a `]`](file) and `*`*. ![image](placeholder)";
+    let doc = Document::parse(source)?;
+    assert_eq!(doc.links(), alloc::vec![("file", 1)]);
+    assert!(Document::parse("[x](a%z)").is_err());
+    Ok(())
+}
+
+#[test]
+fn parses_source_blocks_and_rejects_an_invalid_target_at_each_boundary() -> Result<(), String> {
+    let source = "first\nsecond\n---\n# title\n- one\n- two\n1. ordered\n\n```rs\nx\n```";
+    assert!(Document::parse(source)?.blocks.len() >= 5);
+    assert!(Document::parse("  ").is_err());
+    for target in ["", "bad%0", "//example.org", "a b", "other:sample"] {
+        assert!(!valid_target(target));
+    }
+    assert!(valid_target("https://example.org/a"));
+    assert!(Document::parse("text\nfirst [open\nsecond [still open").is_ok());
+    Ok(())
+}
+
+#[test]
+fn an_unmatched_style_opener_remains_text_after_a_complete_span() -> Result<(), String> {
+    let nodes = inlines("**first** tail *unfinished", 1, 0)?;
+    assert!(
+        matches!(nodes.as_slice(), [Inline::Strong(_),Inline::Text(text)] if text==" tail *unfinished")
+    );
+    Ok(())
+}

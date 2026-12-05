@@ -1,0 +1,17 @@
+[package]
+name = "torchietto-theme"
+version = "1.0.0"
+readme.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Template validation and HTML rendering for Torchietto sites"
+repository.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+torchietto-model = { path = "../model", version = "1.0.0" }

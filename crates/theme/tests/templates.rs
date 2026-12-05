@@ -1,0 +1,189 @@
+//! Public API contracts for template compilation and rendering.
+#![allow(
+    clippy::expect_used,
+    clippy::panic,
+    reason = "Test fixtures and simulated failures have explicit expected outcomes."
+)]
+use std::collections::{BTreeMap, BTreeSet};
+use torchietto_model::markdown::Document;
+use torchietto_theme::{Theme, Value, markdown, record};
+
+fn compile(path: &str, source: &str) -> Result<Theme, String> {
+    Theme::compile(
+        BTreeMap::from([(path.into(), source.into())]),
+        &BTreeSet::new(),
+    )
+}
+
+#[test]
+fn compiler_diagnostics_identify_the_invalid_template_construct() {
+    for (source, error) in [
+        ("{{", "unterminated placeholder"),
+        ("{{/if}}", "unexpected /if"),
+        ("{{#if}}", "expected a block field"),
+        ("{{#if title}}", "expected {{/if}}"),
+        ("{{#other title}}{{/other}}", "unknown block other"),
+        ("{{! scope nowhere}}", "invalid template scope"),
+        ("{{> missing}}", "unknown partial"),
+        ("{{asset missing}}", "unknown asset"),
+        ("{{head}}", "head belongs directly"),
+        ("{{tags}}", "use each or with"),
+        ("{{#each title}}{{/each}}", "each needs a list"),
+        ("{{#with title}}{{/with}}", "with needs an object"),
+        ("{{#each tags}}{{missing}}{{/each}}", "unknown tag field"),
+    ] {
+        let Err(message) = compile("page", source) else {
+            panic!("{source} compiled")
+        };
+        assert!(message.contains(error), "{message}");
+    }
+    let deep = format!("{}x{}", "{{#if title}}".repeat(33), "{{/if}}".repeat(33));
+    assert!(
+        compile("page", &deep)
+            .err()
+            .expect("valid test fixture")
+            .contains("exceeds 32")
+    );
+    let sources = BTreeMap::from([
+        ("page".into(), "{{> partials/tag}}".into()),
+        ("partials/tag".into(), "{{! scope tag}}{{label}}".into()),
+    ]);
+    assert!(
+        Theme::compile(sources, &BTreeSet::new())
+            .err()
+            .expect("valid test fixture")
+            .contains("expects tag scope")
+    );
+}
+
+#[test]
+fn layout_checks_the_actual_position_of_head_after_expansion() -> Result<(), String> {
+    for invalid in [
+        "<!--",
+        "<head a='>",
+        "<head><header>{{head}}</head>",
+        "<head><head>{{head}}</head>",
+        "<head><style>{{head}}</head>",
+    ] {
+        assert!(compile("layout.html", invalid).is_err(), "{invalid}");
+    }
+    for source in [
+        "<div></div><head>{{head}}</head>",
+        "<head><noscript><div></div></noscript>{{head}}</head>",
+        "<head>text{{head}}</head>",
+    ] {
+        let layout = compile("layout.html", source)?;
+        assert!(
+            layout
+                .render("layout.html", &record([]), &BTreeMap::new())
+                .is_err()
+        );
+    }
+    let source = "<head><noscript><meta name='x'><link href='y'></noscript>{{head}}</head>";
+    let layout = compile("layout.html", source)?;
+    assert!(
+        layout
+            .render("layout.html", &record([]), &BTreeMap::new())?
+            .as_str()
+            .contains("<noscript>")
+    );
+    Ok(())
+}
+
+#[test]
+fn renderer_handles_absent_and_mismatched_values_and_limits_page_size() -> Result<(), String> {
+    let source =
+        "{{title}}:{{site.title}}:{{#each tags}}T{{/each}}{{#if description}}yes{{else}}no{{/if}}";
+    let theme = compile("page", source)?;
+    let data = record([
+        ("site", Value::Number(1)),
+        ("description", Value::Number(0)),
+    ]);
+    assert_eq!(
+        theme.render("page", &data, &BTreeMap::new())?.as_str(),
+        "::no"
+    );
+    assert!(theme.render("absent", &data, &BTreeMap::new()).is_err());
+    let theme = Theme::compile(
+        BTreeMap::from([("page".into(), "{{asset x}}".into())]),
+        &BTreeSet::from(["x".into()]),
+    )?;
+    assert!(theme.render("page", &data, &BTreeMap::new()).is_err());
+    let theme = compile("page", "{{title}}")?;
+    let data = record([("title", "x".repeat(5_242_881).into())]);
+    assert!(
+        theme
+            .render("page", &data, &BTreeMap::new())
+            .is_err_and(|error| error.contains("exceeds 5 MiB"))
+    );
+    Ok(())
+}
+
+#[test]
+fn renders_mixed_markdown_blocks_and_nested_links() -> Result<(), String> {
+    let source =
+        "first\nsecond\n---\n# Heading\n* ~~old~~\n1. *read [a `]`](file)*\n```\n<code>\n```";
+    let doc = Document::parse(source)?;
+    let html = markdown(&doc, "/site", "/entry/", 1);
+    for expected in [
+        "<p>first\nsecond</p>",
+        "<hr>",
+        "<h2>Heading</h2>",
+        "<ul>",
+        "<ol>",
+        "<s>old</s>",
+        "<em>read <a href=\"/site/entry/file\">a <code>]</code></a></em>",
+        "<pre><code>&lt;code&gt;</code></pre>",
+    ] {
+        assert!(html.as_str().contains(expected), "{html:?}");
+    }
+    Ok(())
+}
+
+#[test]
+fn head_omits_optional_preloads_and_icons_with_no_assets() {
+    let head = torchietto_theme::Head {
+        title: "Site",
+        social_title: "Site",
+        author: "Writer",
+        sitename: "Journal",
+        canonical: "https://example.net/",
+        description: "Short",
+        bundled_theme_script: false,
+        noindex: false,
+        article: false,
+        csp: None,
+        image: None,
+    };
+    let html = head.render(&BTreeMap::new());
+    assert!(html.as_str().contains("<title>Site</title>"));
+    for tag in ["rel=\"preload\"", "rel=\"icon\"", "<script"] {
+        assert!(!html.as_str().contains(tag));
+    }
+}
+
+#[test]
+fn describes_named_template_sources() -> Result<(), String> {
+    let theme = compile("page", "Hello")?;
+    assert_eq!(
+        theme
+            .describe("page")
+            .expect("valid test fixture")
+            .get("source")?
+            .text()?,
+        "Hello"
+    );
+    assert!(theme.describe("missing").is_none());
+    Ok(())
+}
+
+#[test]
+fn modifying_a_record_preserves_other_owners() {
+    let mut data = record([("title", "original".into())]);
+    let other = data.clone();
+    data.fields_mut()
+        .expect("valid test fixture")
+        .insert("title".into(), "new".into());
+    assert!(matches!(other.field("title"),Value::Text(s) if &**s=="original"));
+    assert!(Value::Empty.fields_mut().is_none());
+}
