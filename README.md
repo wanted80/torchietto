@@ -8,7 +8,7 @@ The newest article appears in full on the homepage. Readers can browse dated art
 
 ## Quick start
 
-Choose an installation method in [Install and run Torchietto](INSTALL.md). Then run these commands in a new site directory.
+Choose an installation method in [Install and run Torchietto](INSTALL.md). Then run these commands in a new site directory. For automated builds, the setup action installs the release pinned by your workflow. [GitHub Actions setup guide](INSTALL.md#set-up-torchietto-in-github-actions)
 
 ```sh
 torchietto init
