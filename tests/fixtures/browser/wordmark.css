@@ -1,0 +1,13 @@
+@font-face {
+    font-family: "Torchietto Logo";
+    src: url("site/fonts/torchietto-logo/torchietto-logo.woff2") format("woff2");
+    font-style: normal;
+    font-weight: 400;
+    font-display: swap;
+}
+
+@layer overrides {
+    :root {
+        --font-wordmark: "Torchietto Logo", serif;
+    }
+}

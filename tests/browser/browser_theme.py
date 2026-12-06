@@ -61,10 +61,18 @@ class Theme(BrowserCase):
             expect(wordmark).to_have_css("overflow-y", "visible")
             family = computed(page, ".site-wordmark", "font-family").split(",")[0].strip('"')
             self.assertEqual(family, "Torchietto Logo")
+            preload = page.locator(
+                'head link[rel="preload"][as="font"][type="font/woff2"][crossorigin]'
+                '[href$="/torchietto-logo.woff2"]'
+            )
+            expect(preload).to_have_attribute(
+                "href", "/notes/assets/site/fonts/torchietto-logo/torchietto-logo.woff2"
+            )
             self.assertTrue(page.evaluate("""async family => {
                 await document.fonts.ready;
                 return [...document.fonts].some(font =>
-                    font.family.replaceAll('"', '') === family && font.status === 'loaded'
+                    font.family.replaceAll('"', '') === family &&
+                    font.status === 'loaded' && font.display === 'block'
                 );
             }""", family))
             wordmark.evaluate("element => { element.textContent = 'Torchietto' }")
@@ -75,6 +83,21 @@ class Theme(BrowserCase):
                     text.selectNodeContents(element);
                     return text.getBoundingClientRect().width <= element.getBoundingClientRect().width + 0.02;
                 }"""), f"wordmark clipped at {width}px")
+
+    def test_site_css_can_override_wordmark_font(self):
+        with self.open_site("wordmark", route="about/") as page:
+            family = computed(page, ".site-wordmark", "font-family")
+            self.assertEqual(
+                [name.strip().strip('"') for name in family.split(",")],
+                ["Torchietto Logo", "serif"],
+            )
+            self.assertTrue(page.evaluate("""async () => {
+                await document.fonts.ready;
+                return [...document.fonts].some(font =>
+                    font.family.replaceAll('"', '') === 'Torchietto Logo' &&
+                    font.status === 'loaded' && font.display === 'swap'
+                );
+            }"""))
 
     def test_long_wordmark_clips_on_one_line_and_keeps_full_accessible_name(self):
         for width in (320, 1280):

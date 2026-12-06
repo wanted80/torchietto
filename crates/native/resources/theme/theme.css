@@ -1,13 +1,5 @@
 @layer reset, tokens, base, layout, components, overrides;
 
-@font-face {
-  font-family: "Torchietto Logo";
-  src: url("site/fonts/torchietto-logo/torchietto-logo.woff2") format("woff2");
-  font-style: normal;
-  font-weight: 400;
-  font-display: swap;
-}
-
 @layer reset {
   *,
   *::before,
@@ -39,6 +31,14 @@
 }
 
 @layer tokens {
+  @font-face {
+    font-family: "Torchietto Logo";
+    src: url("site/fonts/torchietto-logo/torchietto-logo.woff2") format("woff2");
+    font-style: normal;
+    font-weight: 400;
+    font-display: block;
+  }
+
   :root {
     --color-background: light-dark(#f7f1e8, #08090a);
     --color-surface: light-dark(#fffaf2, #0e1114);
