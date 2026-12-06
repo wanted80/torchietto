@@ -65,6 +65,8 @@ Use paragraphs, headings from `#` through `###`, flat lists, fenced code, inline
 
 The executable contains the whole default theme. For colors, typography, and spacing, edit `site/site.css`. Use `site/site.js` for site-specific behavior that runs after HTML parsing. To change markup, export just the file you need.
 
+Set `--font-wordmark` in `@layer overrides` to change the header's site-name font. The starter `site/site.css` includes the `Torchietto Logo` font face with `font-display: block`. To serve a different WOFF2 through the same preload, place it at `site/assets/fonts/torchietto-logo/torchietto-logo.woff2`.
+
 ```sh
 torchietto inspect theme --effective --template=partials/article-card.html --json
 torchietto theme export partials/article-card.html

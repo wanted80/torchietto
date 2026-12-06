@@ -781,16 +781,20 @@ impl Head<'_> {
                 ))
             }
         }
-        if assets.contains_key("site.css")
-            && let Some(url) = assets.get(
+        for (key, preload) in [
+            ("assets/fonts/torchietto-logo/torchietto-logo.woff2", true),
+            (
                 "assets/fonts/atkinson-hyperlegible-next/atkinson-hyperlegible-next-variable.woff2",
-            )
-        {
-            s.push_str(&format!(
-                r#"<link rel="preload" href="{}" as="font" type="font/woff2" crossorigin>"#,
-                escape(url)
-            ));
-            s.push('\n');
+                assets.contains_key("site.css"),
+            ),
+        ] {
+            if preload && let Some(url) = assets.get(key) {
+                s.push_str(&format!(
+                    r#"<link rel="preload" href="{}" as="font" type="font/woff2" crossorigin>"#,
+                    escape(url)
+                ));
+                s.push('\n');
+            }
         }
         for (key, mime) in [
             ("favicon.ico", "image/x-icon"),

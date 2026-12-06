@@ -18,9 +18,18 @@
   font-display: swap;
 }
 
+@font-face {
+  font-family: "Torchietto Logo";
+  src: url("site/fonts/torchietto-logo/torchietto-logo.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 400;
+  font-display: block;
+}
+
 @layer overrides {
   :root {
     --font-reading: "Atkinson Hyperlegible Next", ui-sans-serif, system-ui, sans-serif;
     --font-interface: "Atkinson Hyperlegible Next", ui-sans-serif, system-ui, sans-serif;
+    --font-wordmark: "Torchietto Logo", var(--font-interface);
   }
 }
