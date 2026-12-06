@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.1.1](https://github.com/wanted80/torchietto/compare/v1.1.0...v1.1.1) (2026-12-06)
+
+
+### Bug Fixes
+
+* **theme:** make the wordmark font configurable ([#6](https://github.com/wanted80/torchietto/issues/6)) ([b403aa5](https://github.com/wanted80/torchietto/commit/b403aa57501a2436727c1efd6374fa8abd4fb19a))
+
 ## [1.1.0](https://github.com/wanted80/torchietto/compare/v1.0.0...v1.1.0) (2026-12-05)
 
 

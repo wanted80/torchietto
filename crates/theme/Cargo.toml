@@ -1,6 +1,6 @@
 [package]
 name = "torchietto-theme"
-version = "1.1.0"
+version = "1.1.1"
 readme.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -14,4 +14,4 @@ categories.workspace = true
 workspace = true
 
 [dependencies]
-torchietto-model = { path = "../model", version = "1.1.0" }
+torchietto-model = { path = "../model", version = "1.1.1" }
