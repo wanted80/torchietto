@@ -5,7 +5,7 @@
     reason = "Test fixtures and simulated failures have explicit expected outcomes."
 )]
 use std::collections::{BTreeMap, BTreeSet};
-use torchietto_model::markdown::Document;
+use torchietto_model::markdown::{Block, Document, Inline};
 use torchietto_theme::{Theme, Value, markdown, record};
 
 fn compile(path: &str, source: &str) -> Result<Theme, String> {
@@ -121,8 +121,7 @@ fn renderer_handles_absent_and_mismatched_values_and_limits_page_size() -> Resul
 
 #[test]
 fn renders_mixed_markdown_blocks_and_nested_links() -> Result<(), String> {
-    let source =
-        "first\nsecond\n---\n# Heading\n* ~~old~~\n1. *read [a `]`](file)*\n```\n<code>\n```";
+    let source = "first\nsecond\n---\n# Heading\n* ~~old~~\n1. *read [a `]`](file)*\n\n**Please note.**\n\n```\n<code>\n```\n\n```rust\na < b\n```";
     let doc = Document::parse(source)?;
     let html = markdown(&doc, "/site", "/entry/", 1);
     for expected in [
@@ -132,12 +131,32 @@ fn renders_mixed_markdown_blocks_and_nested_links() -> Result<(), String> {
         "<ul>",
         "<ol>",
         "<s>old</s>",
+        "<strong>Please note.</strong>",
         "<em>read <a href=\"/site/entry/file\">a <code>]</code></a></em>",
         "<pre><code>&lt;code&gt;</code></pre>",
+        "<pre><code class=\"language-rust\">a &lt; b</code></pre>",
     ] {
         assert!(html.as_str().contains(expected), "{html:?}");
     }
     Ok(())
+}
+
+#[test]
+fn original_markdown_api_still_accepts_published_list_and_link_types() {
+    let doc = Document {
+        blocks: vec![Block::List(
+            true,
+            vec![vec![Inline::Link {
+                label: vec![Inline::Text("Harbour".into())],
+                target: "tides".into(),
+                line: 1,
+            }]],
+        )],
+    };
+    assert_eq!(
+        markdown(&doc, "/site", "/journal/", 1).as_str(),
+        "<ol>\n<li><a href=\"/site/journal/tides\">Harbour</a></li>\n</ol>\n"
+    );
 }
 
 #[test]

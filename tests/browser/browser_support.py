@@ -18,6 +18,34 @@ from workspace import FIXTURES, create_site
 SCHEMES = ("light", "dark")
 SCREENS = (390, 1280)
 LONG_SITENAME = "CoastalJournal" * 10
+MARKDOWN_EXAMPLE = r"""
+[![Tide chart][chart]][journal]
+
+> Record the time at the north pier.\
+> Add the tide height when the reading settles.
+
+- [x] Record the high tide
+  - Check the [station notes][journal].
+- [ ] Record the low tide
+
+| Station | Reading | Time | Height |
+| :--- | :--- | :---: | ---: |
+| North Pier | High tide | 06:12 | 2.4 m |
+| Outer Harbour | Low tide | 12:28 | 0.6 m |
+
+![Publication flow](flow(1).svg)
+
+4. Prepare the report
+5. [x] Review the report
+6. Publish the report
+
+| A1 | B2 | C3 | D4 | E5 | F6 | G7 | H8 | I9 | J10 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 |
+
+[chart]: cover.webp "Chart of the tide"
+[journal]: /about/
+"""
 
 
 class StaticHost(SimpleHTTPRequestHandler):
@@ -35,9 +63,13 @@ def build_site(binary, workspace, variant):
         subprocess.run([binary, *args], cwd=workspace, check=True, stdout=subprocess.DEVNULL)
 
     create_site(binary, workspace)
+    artwork = FIXTURES.parents[1] / "demo/content/articles/2026/08/26/welcome/illustration.svg"
     # Exercise real scrolling and code-block styles on both the homepage and About.
     for markdown in (workspace / "content").rglob("*.md"):
         with markdown.open("a", encoding="utf-8") as file:
+            if markdown.name == "article.md":
+                shutil.copyfile(artwork, markdown.parent / "flow(1).svg")
+                file.write("\n\n" + MARKDOWN_EXAMPLE)
             file.write("\n\n```rust\nlet n = 1;\n```\n" + "\n\nA paragraph with [a link](/about/)." * 40)
 
     site = workspace / "site"

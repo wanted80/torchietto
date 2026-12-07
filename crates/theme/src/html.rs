@@ -1,5 +1,6 @@
-use alloc::{format, string::String};
-use torchietto_model::markdown::{Block, Document, Inline};
+use alloc::{borrow::Cow, format, string::String};
+use extended_model::{Alignment, Block, Document, Inline, List, Table};
+use torchietto_model::markdown::{self as model, extended as extended_model};
 
 /// Only engine rendering operations construct raw HTML.
 /// ```compile_fail
@@ -29,30 +30,25 @@ pub fn escape(s: &str) -> String {
     }
     out
 }
-/// Render a document with deployment-aware links and an offset for heading levels.
-pub fn markdown(doc: &Document, base: &str, route: &str, heading_offset: u8) -> TrustedHtml {
-    fn nodes(ns: &[Inline], base: &str, route: &str, out: &mut String) {
+/// Render an original Markdown document with deployment-aware links and an offset for heading levels.
+pub fn markdown(doc: &model::Document, base: &str, route: &str, heading_offset: u8) -> TrustedHtml {
+    fn nodes(ns: &[model::Inline], base: &str, route: &str, out: &mut String) {
         for n in ns {
             match n {
-                Inline::Text(s) => out.push_str(&escape(s)),
-                Inline::Code(s) => out.push_str(&format!("<code>{}</code>", escape(s))),
-                Inline::Link { label, target, .. } => {
-                    let href = if target.starts_with('/') {
-                        format!("{base}{target}")
-                    } else if route.is_empty() || torchietto_model::http_url_parts(target).is_some()
-                    {
-                        target.clone()
-                    } else {
-                        format!("{base}{route}{target}")
-                    };
+                model::Inline::Text(s) => out.push_str(&escape(s)),
+                model::Inline::Code(s) => out.push_str(&format!("<code>{}</code>", escape(s))),
+                model::Inline::Link { label, target, .. } => {
+                    let href = document_url(target, base, route);
                     out.push_str(&format!("<a href=\"{}\">", escape(&href)));
                     nodes(label, base, route, out);
                     out.push_str("</a>");
                 }
-                Inline::Emphasis(v) | Inline::Strong(v) | Inline::Strike(v) => {
+                model::Inline::Emphasis(v)
+                | model::Inline::Strong(v)
+                | model::Inline::Strike(v) => {
                     let tag = match n {
-                        Inline::Strong(_) => "strong",
-                        Inline::Strike(_) => "s",
+                        model::Inline::Strong(_) => "strong",
+                        model::Inline::Strike(_) => "s",
                         _ => "em",
                     };
                     out.push_str(&format!("<{tag}>"));
@@ -65,8 +61,8 @@ pub fn markdown(doc: &Document, base: &str, route: &str, heading_offset: u8) -> 
     let mut out = String::new();
     for b in &doc.blocks {
         match b {
-            Block::Break => out.push_str("<hr>"),
-            Block::Code(lang, s) => {
+            model::Block::Break => out.push_str("<hr>"),
+            model::Block::Code(lang, s) => {
                 out.push_str("<pre><code");
                 if !lang.is_empty() {
                     out.push_str(&format!(" class=\"language-{}\"", escape(lang)))
@@ -75,16 +71,16 @@ pub fn markdown(doc: &Document, base: &str, route: &str, heading_offset: u8) -> 
                 out.push_str(&escape(s));
                 out.push_str("</code></pre>")
             }
-            Block::Heading(_, v) | Block::Paragraph(v) => {
+            model::Block::Heading(_, v) | model::Block::Paragraph(v) => {
                 let tag = match b {
-                    Block::Heading(n, _) => format!("h{}", n.saturating_add(heading_offset)),
+                    model::Block::Heading(n, _) => format!("h{}", n.saturating_add(heading_offset)),
                     _ => String::from("p"),
                 };
                 out.push_str(&format!("<{tag}>"));
                 nodes(v, base, route, &mut out);
                 out.push_str(&format!("</{tag}>"))
             }
-            Block::List(ord, items) => {
+            model::Block::List(ord, items) => {
                 let tag = if *ord { "ol" } else { "ul" };
                 out.push_str(&format!("<{tag}>\n"));
                 for item in items {
@@ -98,6 +94,237 @@ pub fn markdown(doc: &Document, base: &str, route: &str, heading_offset: u8) -> 
         out.push('\n')
     }
     TrustedHtml(out)
+}
+
+/// Render a document with deployment-aware URLs and an offset for heading levels.
+pub fn extended_markdown(
+    doc: &Document,
+    base: &str,
+    route: &str,
+    heading_offset: u8,
+) -> TrustedHtml {
+    let mut renderer = MarkdownRenderer {
+        base,
+        route,
+        heading_offset,
+        out: String::new(),
+    };
+    renderer.blocks(&doc.blocks);
+    TrustedHtml(renderer.out)
+}
+
+fn document_url<'a>(target: &'a str, base: &str, route: &str) -> Cow<'a, str> {
+    if target.starts_with('/') {
+        format!("{base}{target}").into()
+    } else if route.is_empty() || torchietto_model::http_url_parts(target).is_some() {
+        target.into()
+    } else {
+        format!("{base}{route}{target}").into()
+    }
+}
+
+struct MarkdownRenderer<'a> {
+    base: &'a str,
+    route: &'a str,
+    heading_offset: u8,
+    out: String,
+}
+
+impl MarkdownRenderer<'_> {
+    fn title(&mut self, title: Option<&str>) {
+        if let Some(title) = title {
+            self.out.push_str(&format!(" title=\"{}\"", escape(title)));
+        }
+    }
+
+    fn inlines(&mut self, nodes: &[Inline]) {
+        for node in nodes {
+            match node {
+                Inline::Text(text) => self.out.push_str(&escape(text)),
+                Inline::Code(text) => self.out.push_str(&format!("<code>{}</code>", escape(text))),
+                Inline::HardBreak => self.out.push_str("<br>\n"),
+                Inline::Link {
+                    label,
+                    target,
+                    title,
+                    ..
+                } => {
+                    let href = escape(&document_url(target.as_str(), self.base, self.route));
+                    self.out.push_str(&format!("<a href=\"{href}\""));
+                    self.title(title.as_deref());
+                    self.out.push('>');
+                    self.inlines(label);
+                    self.out.push_str("</a>");
+                }
+                Inline::Image {
+                    alt, source, title, ..
+                } => {
+                    let src = escape(&document_url(source.as_str(), self.base, self.route));
+                    self.out
+                        .push_str(&format!("<img src=\"{src}\" alt=\"{}\"", escape(alt)));
+                    self.title(title.as_deref());
+                    self.out.push('>');
+                }
+                Inline::Emphasis(content) | Inline::Strong(content) | Inline::Strike(content) => {
+                    let tag = match node {
+                        Inline::Strong(_) => "strong",
+                        Inline::Strike(_) => "s",
+                        _ => "em",
+                    };
+                    self.inline_element(tag, content);
+                }
+            }
+        }
+    }
+
+    fn inline_element(&mut self, tag: &str, content: &[Inline]) {
+        self.out.push_str(&format!("<{tag}>"));
+        self.inlines(content);
+        self.out.push_str(&format!("</{tag}>"));
+    }
+
+    fn blocks(&mut self, blocks: &[Block]) {
+        for block in blocks {
+            self.block(block, false);
+            self.out.push('\n');
+        }
+    }
+
+    fn block(&mut self, block: &Block, tight: bool) {
+        match block {
+            Block::Break => self.out.push_str("<hr>"),
+            Block::Code(lang, text) => {
+                self.out.push_str("<pre><code");
+                if !lang.is_empty() {
+                    self.out
+                        .push_str(&format!(" class=\"language-{}\"", escape(lang)));
+                }
+                self.out.push('>');
+                self.out.push_str(&escape(text));
+                self.out.push_str("</code></pre>");
+            }
+            Block::Paragraph(content) => {
+                if standalone_image(content) {
+                    self.out.push_str("<figure class=\"prose-media\">");
+                    self.inlines(content);
+                    self.out.push_str("</figure>");
+                } else if tight {
+                    self.inlines(content);
+                } else {
+                    self.inline_element("p", content);
+                }
+            }
+            Block::Heading(level, text) => {
+                self.inline_element(
+                    &format!("h{}", level.saturating_add(self.heading_offset)),
+                    text,
+                );
+            }
+            Block::Quote(children) => {
+                self.out.push_str("<blockquote>\n");
+                self.blocks(children);
+                self.out.push_str("</blockquote>");
+            }
+            Block::List(list) => self.list(list),
+            Block::Table(table) => self.table(table),
+        }
+    }
+
+    fn list(&mut self, list: &List) {
+        let tag = if let Some(start) = list.start {
+            if start == 1 {
+                self.out.push_str("<ol>\n");
+            } else {
+                self.out.push_str(&format!("<ol start=\"{start}\">\n"));
+            }
+            "ol"
+        } else {
+            self.out.push_str("<ul>\n");
+            "ul"
+        };
+        for item in &list.items {
+            if let Some(checked) = item.checked {
+                self.out.push_str(concat!(
+                    "<li class=\"prose-task\"><div class=\"prose-task-body\">",
+                    "<input type=\"checkbox\" disabled aria-label=\"Task status\"",
+                ));
+                if checked {
+                    self.out.push_str(" checked");
+                }
+                self.out.push_str("><div>");
+            } else {
+                self.out.push_str("<li>");
+            }
+            for (index, block) in item.blocks.iter().enumerate() {
+                if index > 0 {
+                    self.out.push('\n');
+                }
+                self.block(block, list.tight);
+            }
+            if item.checked.is_some() {
+                self.out.push_str("</div></div>");
+            }
+            self.out.push_str("</li>\n");
+        }
+        self.out.push_str(&format!("</{tag}>"));
+    }
+
+    fn table(&mut self, table: &Table) {
+        self.out
+            .push_str("<div class=\"prose-table\" tabindex=\"0\"><table>\n<thead>\n");
+        self.table_row(&table.header, &table.alignments, "th");
+        self.out.push_str("</thead>\n");
+        if !table.rows.is_empty() {
+            self.out.push_str("<tbody>\n");
+            for row in &table.rows {
+                self.table_row(row, &table.alignments, "td");
+            }
+            self.out.push_str("</tbody>\n");
+        }
+        self.out.push_str("</table></div>");
+    }
+
+    fn table_row(
+        &mut self,
+        cells: &[alloc::vec::Vec<Inline>],
+        alignments: &[Alignment],
+        tag: &str,
+    ) {
+        self.out.push_str("<tr>");
+        for (index, alignment) in alignments.iter().enumerate() {
+            self.out.push_str(&format!("<{tag}"));
+            if tag == "th" {
+                self.out.push_str(" scope=\"col\"");
+            }
+            let class = match alignment {
+                Alignment::Default => "",
+                Alignment::Left => "left",
+                Alignment::Center => "center",
+                Alignment::Right => "right",
+            };
+            if !class.is_empty() {
+                self.out.push_str(&format!(" class=\"align-{class}\""));
+            }
+            self.out.push('>');
+            if let Some(cell) = cells.get(index) {
+                self.inlines(cell);
+            }
+            self.out.push_str(&format!("</{tag}>"));
+        }
+        self.out.push_str("</tr>\n");
+    }
+}
+
+fn standalone_image(content: &[Inline]) -> bool {
+    let mut visible = content
+        .iter()
+        .filter(|node| !matches!(node, Inline::Text(text) if text.trim().is_empty()));
+    let image = match visible.next() {
+        Some(Inline::Image { .. }) => true,
+        Some(Inline::Link { label, .. }) => matches!(label.as_slice(), [Inline::Image { .. }]),
+        _ => false,
+    };
+    image && visible.next().is_none()
 }
 
 #[cfg(test)]

@@ -9,7 +9,7 @@ use alloc::{
     string::{String, ToString},
     vec::Vec,
 };
-pub use html::{TrustedHtml, escape, markdown};
+pub use html::{TrustedHtml, escape, extended_markdown, markdown};
 use torchietto_model::{
     json::{Json, strings},
     safe_file,
@@ -326,7 +326,7 @@ enum ShellInput {
 }
 /// Check the placeholder in the template and its actual insertion point after expansion.
 fn shell(source: &str, input: ShellInput) -> bool {
-    let source = source.strip_prefix('\u{feff}').unwrap_or(source);
+    let source = source.trim_prefix('\u{feff}');
     let s = source.to_ascii_lowercase();
     let mut pos = 0;
     let mut inside = false;

@@ -121,6 +121,31 @@ fn interactive_help_respects_terminal_color_settings() -> std::io::Result<()> {
 }
 
 #[test]
+fn terminal_errors_align_markdown_locations_and_keep_json_messages() {
+    let site = Site::journal();
+    let source = "content/pages/about/page.md";
+    site.write(source, "# About\n\nField notes.\n\n![Pier](missing.svg)\n");
+    assert_eq!(
+        human(&site, &["validate"], 1),
+        "error: unresolved internal image 'missing.svg' (/about/missing.svg)\n  --> content/pages/about/page.md:5\n"
+    );
+    assert_eq!(
+        site.error(&["validate"]),
+        "content/pages/about/page.md:5: unresolved internal image 'missing.svg' (/about/missing.svg)"
+    );
+
+    site.write(source, "# About\n\nField notes.\n\n> ### Tide heights\n");
+    assert_eq!(
+        human(&site, &["validate"], 1),
+        "error: heading skips level 2\n  --> content/pages/about/page.md:5\n"
+    );
+    assert_eq!(
+        site.error(&["validate"]),
+        "content/pages/about/page.md: line 5: heading skips level 2"
+    );
+}
+
+#[test]
 fn terminal_reports_a_stylesheet_error_on_its_source_line() {
     let site = Site::journal();
     site.write("site/src/main.css", "@import './styles/card.css';");

@@ -1,4 +1,19 @@
 use super::*;
+
+#[test]
+fn original_document_extracts_metadata_and_counts_nested_inline_nodes() -> Result<(), String> {
+    let mut doc = Document::parse(
+        "# **Tide** `table`\n\nA [map](map.svg).\n\n- *See [Pier](/pier/)*\n\n## Further readings\n\n---",
+    )?;
+    assert_eq!(doc.node_count(), 19);
+    assert_eq!(doc.first_paragraph().as_deref(), Some("A map."));
+    assert_eq!(doc.take_title().as_deref(), Some("Tide table"));
+    assert_eq!(doc.links(), alloc::vec![("map.svg", 3), ("/pier/", 5)]);
+    assert!(matches!(doc.blocks.get(2), Some(Block::Heading(1, _))));
+    assert_eq!(doc.take_title(), None);
+    Ok(())
+}
+
 #[test]
 fn incomplete_inline_markers_remain_literal() {
     for s in ["label\ncontinued]", "unclosed", "a ` `", "a `"] {

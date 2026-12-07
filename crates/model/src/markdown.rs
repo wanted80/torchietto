@@ -1,4 +1,5 @@
-//! Parses block and inline Markdown and retains source lines for link diagnostics.
+//! The original Markdown model. See [extended] for the grammar used by the publisher.
+pub mod extended;
 #[cfg(test)]
 #[path = "tests/markdown.rs"]
 mod tests;
@@ -65,6 +66,13 @@ fn plain_text(nodes: &[Inline]) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+fn normalize_source(source: &str) -> String {
+    source.replace("\r\n", "\n").replace(
+        ['\r', '\x0b', '\x0c', '\u{85}', '\u{2028}', '\u{2029}'],
+        "\n",
+    )
+}
+
 fn fence(s: &str) -> Option<&str> {
     s.strip_prefix("```")
         .map(|s| s.trim_end_matches([' ', '\t']))
@@ -77,6 +85,16 @@ fn heading(s: &str) -> Option<(u8, &str)> {
     let n = s.bytes().take_while(|b| *b == b'#').count();
     ((1..=3).contains(&n) && s[n..].starts_with([' ', '\t']))
         .then(|| (n as u8, s[n..].trim_start_matches([' ', '\t'])))
+}
+fn advance_heading(previous: &mut u8, level: u8, line: usize) -> Result<(), String> {
+    if level > *previous + 1 {
+        return Err(format!(
+            "line {line}: heading skips level {}",
+            *previous + 1
+        ));
+    }
+    *previous = level;
+    Ok(())
 }
 fn rule(s: &str) -> bool {
     let s = s.trim_end_matches([' ', '\t']);
@@ -102,10 +120,7 @@ impl Document {
         if source.trim().is_empty() {
             return Err("Markdown must contain text".into());
         }
-        let source = source.replace("\r\n", "\n").replace(
-            ['\r', '\x0b', '\x0c', '\u{85}', '\u{2028}', '\u{2029}'],
-            "\n",
-        );
+        let source = normalize_source(source);
         let lines: Vec<_> = source.split('\n').collect();
         let (mut i, mut previous) = (0, 0);
         let mut blocks = Vec::new();
@@ -129,14 +144,7 @@ impl Document {
             } else if rule(s) {
                 Block::Break
             } else if let Some((level, title)) = heading(s) {
-                if level > previous + 1 {
-                    return Err(format!(
-                        "line {}: heading skips level {}",
-                        header_lines + i,
-                        previous + 1
-                    ));
-                }
-                previous = level;
+                advance_heading(&mut previous, level, header_lines + i)?;
                 Block::Heading(level, inlines(title, header_lines + i, 0)?)
             } else if let Some((ordered, text)) = marker(s) {
                 let mut items = alloc::vec![inlines(text, header_lines + i, 0)?];
@@ -251,25 +259,29 @@ impl Document {
     }
 }
 fn valid_target(t: &str) -> bool {
-    if t.as_bytes().iter().enumerate().any(|(i, b)| {
-        *b == b'%'
-            && !t
+    !t.is_empty()
+        && !t.starts_with("//")
+        && t.char_indices()
+            .all(|(i, ch)| valid_target_char(ch, &t[i..]))
+        && valid_target_scheme(t, t.find([':', '/', '#', '?']))
+}
+
+fn valid_target_char(ch: char, tail: &str) -> bool {
+    !ch.is_control()
+        && !ch.is_whitespace()
+        && !"<>\"\\{}|".contains(ch)
+        && (ch != '%'
+            || tail
                 .as_bytes()
-                .get(i + 1..i + 3)
-                .is_some_and(|s| s.iter().all(u8::is_ascii_hexdigit))
-    }) {
-        return false;
-    }
-    if t.is_empty()
-        || t.starts_with("//")
-        || t.chars()
-            .any(|c| c.is_control() || c.is_whitespace() || "<>\"\\{}|".contains(c))
+                .get(1..3)
+                .is_some_and(|s| s.iter().all(u8::is_ascii_hexdigit)))
+}
+
+fn valid_target_scheme(t: &str, first_delimiter: Option<usize>) -> bool {
+    if let Some(i) = first_delimiter
+        && t.as_bytes()[i] == b':'
     {
-        return false;
-    }
-    if let Some((scheme, rest)) = t.split_once(':')
-        && !scheme.contains(['/', '#', '?'])
-    {
+        let (scheme, rest) = (&t[..i], &t[i + 1..]);
         return (scheme.eq_ignore_ascii_case("https") || scheme.eq_ignore_ascii_case("http"))
             && rest
                 .strip_prefix("//")
@@ -303,8 +315,12 @@ fn label_end(tail: &str) -> Option<usize> {
 fn link_bounds(tail: &str) -> Option<(&str, &str)> {
     let n = label_end(tail)?;
     let target = tail[n..].strip_prefix("](")?;
-    let end = target.find([')', '\n'])?;
-    (end > 0 && target.as_bytes()[end] == b')').then(|| (&tail[..n], &target[..end]))
+    let (target, _) = legacy_link_target(target)?;
+    Some((&tail[..n], target))
+}
+fn legacy_link_target(input: &str) -> Option<(&str, &str)> {
+    let end = input.find([')', '\n'])?;
+    (end > 0 && input.as_bytes()[end] == b')').then(|| (&input[..end], &input[end + 1..]))
 }
 fn style_end(tail: &str, delim: &str) -> Option<usize> {
     let mut pos = 0;

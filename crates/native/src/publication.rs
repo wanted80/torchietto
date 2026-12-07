@@ -15,7 +15,7 @@ use torchietto_model::{
     json::{Json, object},
     normalized_path, safe_file,
 };
-use torchietto_theme::{Head, Value, markdown, record};
+use torchietto_theme::{Head, Value, extended_markdown, record};
 
 /// A checked snapshot. Only `validate` constructs publications.
 /// ```compile_fail
@@ -115,7 +115,7 @@ fn item_view(i: &Item, base: &str, offset: u8, counts: &BTreeMap<&str, usize>) -
         ("tags", tags.into()),
         (
             "document",
-            markdown(&i.doc, base, i.route.as_str(), offset).into(),
+            extended_markdown(&i.doc, base, i.route.as_str(), offset).into(),
         ),
     ])
 }
@@ -457,9 +457,11 @@ pub(crate) fn validate_site(root: &Path) -> Result<Publication> {
         targets.insert(url);
     }
     for i in catalog.articles.iter().chain(&catalog.pages) {
-        for (target, line) in i.doc.links() {
-            validate_link(target, i.route.as_str(), &config, &targets)
-                .map_err(|e| Diagnostic::at_line(&i.source, line, e))?
+        for (kind, references) in [("link", i.doc.links()), ("image", i.doc.images())] {
+            for (target, line) in references {
+                validate_reference(target, i.route.as_str(), &config, &targets, kind)
+                    .map_err(|e| Diagnostic::at_line(&i.source, line, e))?;
+            }
         }
     }
     Ok(Publication {
@@ -481,7 +483,13 @@ fn output_name(route: &str) -> Result<String> {
     }
     Ok(name)
 }
-fn validate_link(target: &str, route: &str, c: &Config, targets: &BTreeSet<String>) -> Result<()> {
+fn validate_reference(
+    target: &str,
+    route: &str,
+    c: &Config,
+    targets: &BTreeSet<String>,
+    kind: &str,
+) -> Result<()> {
     let t = target.split(['?', '#']).next().unwrap_or("");
     if t.is_empty() {
         return Ok(());
@@ -490,6 +498,7 @@ fn validate_link(target: &str, route: &str, c: &Config, targets: &BTreeSet<Strin
         let (host, path) = rest.split_at(rest.find('/').unwrap_or(rest.len()));
         let origin = checked_url(&c.url)?.0;
         let site = torchietto_model::authority(origin.trim_start_matches("https://"), 443);
+        let host = host.rsplit('@').next().unwrap_or(host);
         let target = torchietto_model::authority(host, 443);
         if !scheme.eq_ignore_ascii_case("https")
             || !site
@@ -518,8 +527,14 @@ fn validate_link(target: &str, route: &str, c: &Config, targets: &BTreeSet<Strin
         format!("{route}{t}")
     };
     let norm = normalized_path(&logical)?;
-    if !targets.contains(&norm) {
-        return Err(format!("unresolved internal link '{target}' ({norm})").into());
+    if !targets.contains(&norm)
+        || (kind == "image"
+            && (norm.ends_with('/')
+                || Path::new(&norm)
+                    .extension()
+                    .is_some_and(|ext| ext.eq_ignore_ascii_case("html"))))
+    {
+        return Err(format!("unresolved internal {kind} '{target}' ({norm})").into());
     }
     Ok(())
 }

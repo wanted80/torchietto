@@ -139,6 +139,75 @@ class Theme(BrowserCase):
                     self.assertIn("/notes/assets/build/", computed(page, ".custom-card", "background-image"))
                     page.wait_for_function("performance.getEntriesByType('resource').some(r => r.name.endsWith('/images/card.svg'))")
 
+    def test_markdown_image_loads_and_fits_the_prose_on_both_routes(self):
+        for route in ("./", "articles/tide-tables/"):
+            with self.subTest(route=route), self.open_site(route=route, width=390) as page:
+                image = page.get_by_role("img", name="Tide chart", exact=True)
+                expect(image).to_have_attribute("src", "/notes/articles/tide-tables/cover.webp")
+                link = page.get_by_role("link", name="Tide chart", exact=True)
+                expect(link).to_have_attribute("href", "/notes/about/")
+                frame = page.locator("figure.prose-media", has=image)
+                expect(frame).to_have_css("border-radius", "12px")
+                link.focus()
+                expect(frame).to_have_css("outline-style", "solid")
+                self.assertEqual(image.evaluate("img => img.complete && img.naturalWidth"), 1280)
+                self.assertTrue(image.evaluate(
+                    "img => img.getBoundingClientRect().width <= img.closest('.prose').clientWidth"
+                ))
+
+    def test_markdown_components_reflow_and_keep_their_semantics_in_both_themes(self):
+        for width, theme in product(SCREENS, SCHEMES):
+            with self.subTest(width=width, theme=theme), self.open_site(width=width, theme=theme) as page:
+                quote = page.locator(".prose blockquote")
+                expect(quote.locator("br")).to_have_count(1)
+                expect(quote).to_have_css("border-inline-start-style", "solid")
+                checks = page.locator(".prose ul").first.get_by_role("checkbox")
+                expect(checks.first).to_be_disabled()
+                expect(checks.first).to_be_checked()
+                expect(checks.last).not_to_be_checked()
+                expect(page.locator(".prose li ul")).to_contain_text("Check the station notes.")
+
+                table = page.locator(".prose-table").first
+                expect(table.get_by_role("columnheader")).to_have_count(4)
+                expect(table.get_by_role("cell", name="2.4 m")).to_have_css("text-align", "right")
+                expect(table).to_have_css("border-radius", "12px")
+                expect(table).to_have_attribute("tabindex", "0")
+                self.assertEqual(table.evaluate("el => el.scrollWidth > el.clientWidth"), width == 390)
+                diagram = page.get_by_role("img", name="Publication flow", exact=True)
+                expect(diagram).to_be_visible()
+                self.assertGreater(diagram.evaluate("img => img.getBoundingClientRect().width"), 250)
+                self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+
+    def test_ordered_tasks_keep_native_list_numbering(self):
+        with self.open_site() as page:
+            ordered = page.locator(".prose ol")
+            expect(ordered).to_have_attribute("start", "4")
+            task = ordered.locator("li.prose-task")
+            expect(task).to_have_css("display", "list-item")
+            expect(task).to_have_css("list-style-type", "decimal")
+            expect(task.get_by_role("checkbox")).to_be_checked()
+
+    def test_wide_markdown_tables_fit_the_printable_column(self):
+        with self.open_site(width=900) as page:
+            table = page.locator(".prose-table").last
+            expect(table.get_by_role("columnheader")).to_have_count(10)
+            self.assertTrue(table.evaluate("el => el.scrollWidth > el.clientWidth"))
+            page.emulate_media(media="print")
+            expect(table).to_have_css("overflow-x", "visible")
+            self.assertTrue(table.evaluate("""el =>
+                el.querySelector('table').getBoundingClientRect().width <= el.clientWidth + 1
+            """))
+
+    def test_forced_colors_use_native_task_checkboxes(self):
+        if self.browser.browser_type.name != "chromium":
+            self.skipTest("Forced colors are verified with Chromium")
+        with self.open_site() as page:
+            page.emulate_media(forced_colors="active")
+            checked = page.get_by_role("checkbox").first
+            expect(checked).to_be_checked()
+            expect(checked).to_have_css("appearance", "auto")
+            self.assertEqual(checked.evaluate("el => getComputedStyle(el, '::before').content"), "none")
+
     def test_escaped_descendant_selectors(self):
         with self.open_site("escaped") as page:
             page.evaluate("""() => {

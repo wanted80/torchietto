@@ -5,7 +5,8 @@ use std::{
 };
 use toml::de::{DeTable, DeValue};
 use torchietto_model::{
-    Route, Slug, Tag, checked_url, markdown::Document, required_text, safe_file, valid_date,
+    Route, Slug, Tag, checked_url, markdown::extended::Document, required_text, safe_file,
+    valid_date,
 };
 use torchietto_theme::{Value, record};
 
@@ -441,10 +442,19 @@ pub(crate) struct Catalog {
     pub(crate) tags: Vec<(Tag, usize)>,
     pub(crate) attachments: BTreeMap<String, Blob>,
 }
-#[derive(Default)]
 struct MarkdownBudget {
     bytes: usize,
     nodes: usize,
+    attribute_bytes_left: usize,
+}
+impl Default for MarkdownBudget {
+    fn default() -> Self {
+        Self {
+            bytes: 0,
+            nodes: 0,
+            attribute_bytes_left: 32 * 1024 * 1024,
+        }
+    }
 }
 impl MarkdownBudget {
     fn parse(&mut self, source: &str, data: &str, header_lines: usize) -> Result<Document> {
@@ -455,8 +465,12 @@ impl MarkdownBudget {
         if self.bytes > 33_554_432 {
             return Err(Diagnostic::at(source, "exceeds catalog Markdown budget"));
         }
-        let doc =
-            Document::parse_after(data, header_lines).map_err(|e| Diagnostic::at(source, e))?;
+        let doc = Document::parse_with_attribute_budget(
+            data,
+            header_lines,
+            &mut self.attribute_bytes_left,
+        )
+        .map_err(|e| Diagnostic::at(source, e))?;
         let count = doc.node_count();
         self.nodes += count;
         if count > 10_000 || self.nodes > 200_000 {

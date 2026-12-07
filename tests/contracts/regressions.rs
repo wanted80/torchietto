@@ -61,6 +61,322 @@ fn documents_keep_their_item_links_in_archives_and_on_the_homepage() {
 }
 
 #[test]
+fn markdown_links_preserve_legacy_filenames_with_unpaired_parentheses() {
+    let site = Site::journal();
+    let source = format!("{ARTICLE}/article.md");
+    site.write(&format!("{ARTICLE}/notes(draft.txt"), "Draft");
+    site.write(&format!("{ARTICLE}/notes(draft).txt"), "Notes");
+    site.write_body(
+        &source,
+        concat!(
+            "[Download](notes(draft.txt)\n\n",
+            "[Read](notes(draft.txt) from last season.)\n\n",
+            "[Balanced](notes(draft).txt \"Draft notes\")",
+        ),
+    );
+    site.cli(&["build"]);
+    let html = site.read("public/articles/tide-tables/index.html");
+    assert!(html.contains(r#"href="/notes/articles/tide-tables/notes(draft.txt">Download</a>"#));
+    assert!(html.contains(
+        r#"href="/notes/articles/tide-tables/notes(draft.txt">Read</a> from last season.)"#
+    ));
+    assert!(html.contains(
+        r#"href="/notes/articles/tide-tables/notes(draft).txt" title="Draft notes">Balanced</a>"#
+    ));
+}
+
+#[test]
+fn markdown_images_resolve_against_their_source_item_and_deployment_path() {
+    let site = Site::journal();
+    let source = format!("{ARTICLE}/article.md");
+    site.write(&format!("{ARTICLE}/maps/café chart(1).svg"), "<svg/>");
+    site.write("site/assets/mark.svg", "<svg/>");
+    site.write_body(
+        &source,
+        "[![Tide **chart** [north pier]](maps/caf%C3%A9%20chart(1).svg)](/about/)\n\n![](/assets/site/mark.svg)",
+    );
+    site.write_body(
+        "content/pages/about/page.md",
+        "![Tide chart](../articles/tide-tables/maps/caf%C3%A9%20chart(1).svg )\n\n![Clouds](HTTPS://images.example.org/clouds.svg)",
+    );
+    let inspection = site.cli(&["inspect", "content"]);
+    assert!(
+        field(&inspection, &["markdown", "supported"])
+            .list()
+            .expect("supported Markdown features")
+            .iter()
+            .any(|value| value.text() == Ok("images"))
+    );
+    site.cli(&["build"]);
+    for path in [
+        "public/index.html",
+        "public/articles/tide-tables/index.html",
+    ] {
+        let html = site.read(path);
+        assert!(html.contains(concat!(
+            r#"<a href="/notes/about/"><img src="/notes/articles/tide-tables/maps/caf%C3%A9%20chart(1).svg""#,
+            r#" alt="Tide chart [north pier]"></a>"#
+        )));
+        assert!(html.contains(r#"<img src="/notes/assets/site/mark.svg" alt="">"#));
+    }
+    let html = site.read("public/about/index.html");
+    assert!(
+        html.contains(
+            r#"src="/notes/about/../articles/tide-tables/maps/caf%C3%A9%20chart(1).svg""#
+        )
+    );
+    assert!(html.contains(r#"src="HTTPS://images.example.org/clouds.svg""#));
+    assert_eq!(
+        site.read("public/articles/tide-tables/maps/café chart(1).svg"),
+        "<svg/>"
+    );
+}
+
+#[test]
+fn same_origin_image_urls_validate_the_file_with_or_without_user_information() {
+    let site = Site::journal();
+    let source = "content/pages/about/page.md";
+    site.set_toml("site/config.toml", "url", r#""https://example.org/notes""#);
+    for origin in ["https://example.org", "https://reader@example.org"] {
+        let url = format!("{origin}/notes/about/chart.svg");
+        site.write_body(
+            source,
+            &format!("Harbor notes.\n\n![Map [north pier]]({url})"),
+        );
+        let error = site.error(&["validate"]);
+        assert!(
+            error.contains(&format!("unresolved internal image '{url}'")),
+            "{error}"
+        );
+    }
+
+    site.write("content/pages/about/chart.svg", "<svg/>");
+    site.cli(&["build"]);
+    assert!(
+        site.read("public/about/index.html")
+            .contains(r#"alt="Map [north pier]""#)
+    );
+}
+
+#[test]
+fn published_markdown_preserves_list_starts_breaks_and_sparse_tables() {
+    let site = Site::empty();
+    site.cli(&["init"]);
+    site.write(
+        "content/pages/notes/page.md",
+        concat!(
+            "# Harbor notes\n\n",
+            "Tides & wind  \nfrom the pier.\n\n",
+            "4. Fourth\n5. ~~Fifth~~ and *italic*\n\n",
+            "-   Parent\n\t- Child\n- [x]literal\n\n",
+            "---\n\n```text\nNorth\n```\n\n```\nSouth\n```\n\n",
+            "| Name | Height |\n| :--- | ---: |\n| Pier |\n\n",
+            "| Head | Only |\n| --- | --- |\n",
+        ),
+    );
+    site.cli(&["build"]);
+    let html = site.read("public/notes/index.html");
+    for expected in [
+        "content=\"Tides &amp; wind from the pier.\"",
+        "<ol start=\"4\">",
+        "<s>Fifth</s>",
+        "<em>italic</em>",
+        "<li>Parent\n<ul>\n<li>Child</li>",
+        "<li>[x]literal</li>",
+        "<hr>",
+        "<pre><code class=\"language-text\">North</code></pre>",
+        "<pre><code>South</code></pre>",
+        "<td class=\"align-left\">Pier</td><td class=\"align-right\"></td>",
+    ] {
+        assert!(html.contains(expected), "{expected}");
+    }
+    assert_eq!(html.matches("<tbody>").count(), 1);
+}
+
+#[test]
+fn markdown_tables_preserve_prose_with_literal_pipes_and_ambiguous_headers() {
+    let site = Site::empty();
+    site.cli(&["init"]);
+    site.write(
+        "content/pages/notes/page.md",
+        concat!(
+            "# Harbor notes\n\n",
+            "Use `a|b` before the break.\n---\n\n",
+            "Readings this week.\n| Place |\n---\n| Pier |\n",
+            "Use `c|d` after the table.\n\n",
+            "Water | Location\n--- | invalid\n\n",
+            "Place | Height\n--- | --- | ---\n",
+        ),
+    );
+    site.cli(&["build"]);
+    let html = site.read("public/notes/index.html");
+    assert!(html.contains(r#"content="Use a|b before the break.""#));
+    assert!(html.contains("<p>Use <code>a|b</code> before the break.</p>\n<hr>"));
+    assert!(html.contains("<p>Readings this week.</p>\n<div class=\"prose-table\""));
+    assert!(html.contains("</table></div>\n<p>Use <code>c|d</code> after the table.</p>"));
+    assert!(html.contains("<p>Water | Location\n--- | invalid</p>"));
+    assert!(html.contains("<p>Place | Height\n--- | --- | ---</p>"));
+}
+
+#[test]
+fn bracketed_link_labels_publish_with_the_correct_clickable_text() {
+    let site = Site::journal();
+    site.write_body(
+        "content/pages/about/page.md",
+        concat!(
+            "[Map [north pier]][chart]\n\n",
+            "*[See [map] and [North pier][chart] for details.]*\n\n",
+            "[Outer [North pier](/about/)](/unused/)\n\n",
+            "[chart]: /about/",
+        ),
+    );
+    site.cli(&["build"]);
+    let html = site.read("public/about/index.html");
+    for expected in [
+        r#"<a href="/notes/about/">Map [north pier]</a>"#,
+        r#"<em>[See [map] and <a href="/notes/about/">North pier</a> for details.]</em>"#,
+        r#"[Outer <a href="/notes/about/">North pier</a>](/unused/)"#,
+    ] {
+        assert!(html.contains(expected), "{expected}");
+    }
+}
+
+#[test]
+fn markdown_tables_report_extra_cells_and_keep_the_previous_build() {
+    let site = Site::journal();
+    site.cli(&["build"]);
+    let public = site.root().join("public");
+    let before = snapshot(&public);
+    let source = format!("{ARTICLE}/article.md");
+    site.write_body(
+        &source,
+        "Harbor notes.\n\n| Signal | Reading |\n| --- | --- |\n| Tide | 2 m | Check the gauge |",
+    );
+    let line = site.read(&source).lines().count();
+    let error = site.error(&["build"]);
+    assert!(
+        error.contains(&format!(
+            "{source}: line {line}: table row has 3 cells, expected at most 2"
+        )),
+        "{error}"
+    );
+    assert_eq!(snapshot(&public), before);
+}
+
+#[test]
+fn markdown_tight_lists_keep_the_flat_list_node_budget() {
+    let site = Site::journal();
+    let source = format!("{ARTICLE}/article.md");
+    site.write_body(
+        &source,
+        &format!("Harbor notes.\n\n{}", "- Low tide\n".repeat(3400)),
+    );
+    site.cli(&["build"]);
+    let html = site.read("public/articles/tide-tables/index.html");
+    assert_eq!(html.matches("<li>Low tide</li>").count(), 3400);
+}
+
+#[test]
+fn nested_markdown_headings_share_the_outline_and_implicit_title_offset() {
+    let site = Site::journal();
+    let source = format!("{ARTICLE}/article.md");
+    for skipped in ["> ### Quoted heading", "- ### Listed heading"] {
+        site.write(
+            &source,
+            format!("# Tides\n\nReadings from the pier.\n\n{skipped}"),
+        );
+        let error = site.error(&["validate"]);
+        assert!(error.contains(&format!("{source}: line 5: heading skips level 2")));
+    }
+
+    site.write(
+        &source,
+        "# Tides\n\nReadings from the pier.\n\n> ## Quoted heading\n\n- ### Listed heading",
+    );
+    site.cli(&["build"]);
+    let html = site.read("public/articles/tide-tables/index.html");
+    assert!(html.contains("<blockquote>\n<h2>Quoted heading</h2>"));
+    assert!(html.contains("<li><h3>Listed heading</h3></li>"));
+}
+
+#[test]
+fn missing_markdown_images_report_the_source_line_and_keep_the_previous_build() {
+    let site = Site::journal();
+    site.cli(&["build"]);
+    let public = site.root().join("public");
+    let before = snapshot(&public);
+    let source = format!("{ARTICLE}/article.md");
+    let body = "[![Missing](maps/chart.svg)](/about/)";
+    site.write_body(&source, &format!("Introduction.\n\n- {body}"));
+    let line = site.read(&source).lines().count();
+    let error = site.error(&["build"]);
+    assert!(error.contains(&format!(
+        "{source}:{line}: unresolved internal image 'maps/chart.svg'"
+    )));
+    assert_eq!(snapshot(&public), before);
+}
+
+#[test]
+fn markdown_images_reject_generated_html_and_keep_the_previous_build() {
+    let site = Site::journal();
+    let source = format!("{ARTICLE}/article.md");
+    site.write_body(&source, "[About](/about/index.html)");
+    site.cli(&["build"]);
+    let public = site.root().join("public");
+    let before = snapshot(&public);
+    for url in [
+        "/about/",
+        "/about/index.html",
+        "/404.html",
+        "https://example.org/notes/about/index%2Ehtml?edition=2",
+    ] {
+        site.write_body(&source, &format!("Harbor notes.\n\n![Chart]({url})"));
+        let line = site.read(&source).lines().count();
+        let error = site.error(&["build"]);
+        assert!(
+            error.contains(&format!(
+                "{source}:{line}: unresolved internal image '{url}'"
+            )),
+            "{error}"
+        );
+        assert_eq!(snapshot(&public), before);
+    }
+}
+
+#[test]
+fn markdown_reference_paths_in_nested_content_are_validated_at_the_use_site() {
+    let site = Site::journal();
+    let source = format!("{ARTICLE}/article.md");
+    site.write_body(
+        &source,
+        concat!(
+            "> Tide readings.\n\n",
+            "- [x] Record the high tide\n  - Consult the [chart][tide].\n\n",
+            "| Station | Map |\n| --- | :---: |\n| Pier | ![Tide chart][tide] |\n\n",
+            "[tide]: maps/café.svg",
+        ),
+    );
+    let body = site.read(&source);
+    let line = body
+        .lines()
+        .position(|line| line.contains("Consult"))
+        .expect("link use")
+        + 1;
+    assert!(site.error(&["validate"]).contains(&format!(
+        "{source}:{line}: unresolved internal link 'maps/café.svg'"
+    )));
+    site.write(&format!("{ARTICLE}/maps/café.svg"), "<svg/>");
+    site.cli(&["build"]);
+    let html = site.read("public/articles/tide-tables/index.html");
+    assert!(html.contains("<blockquote>\n<p>Tide readings.</p>"));
+    assert!(html.contains(r#"<th scope="col" class="align-center">Map</th>"#));
+    assert!(
+        html.contains(r#"<img src="/notes/articles/tide-tables/maps/café.svg" alt="Tide chart">"#)
+    );
+    assert!(!html.contains("[tide]:"));
+}
+
+#[test]
 fn rejects_canonically_equivalent_routes_and_asset_directories() {
     let site = Site::journal();
     let meta = format!("{ARTICLE}/article.md");
