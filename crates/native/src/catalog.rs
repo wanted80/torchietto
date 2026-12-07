@@ -1,11 +1,12 @@
-use crate::{assets::Blob, frontmatter, fsutil::*, image::cover_size};
+use crate::{assets::Blob, diagnostic::Diagnostic, frontmatter, fsutil::*, image::cover_size};
 use std::{
     collections::{BTreeMap, BTreeSet},
     path::Path,
 };
 use toml::de::{DeTable, DeValue};
 use torchietto_model::{
-    Route, Slug, Tag, checked_url, markdown::Document, required_text, safe_file, valid_date,
+    Route, Slug, Tag, checked_url, markdown::extended::Document, required_text, safe_file,
+    valid_date,
 };
 use torchietto_theme::{Value, record};
 
@@ -47,13 +48,13 @@ fn setting<'a, 'i>(table: &'a DeTable<'i>, key: &str) -> Result<&'a DeValue<'i>>
     table
         .get(key)
         .map(|v| v.get_ref())
-        .ok_or_else(|| format!("missing field '{key}'"))
+        .ok_or_else(|| format!("missing field '{key}'").into())
 }
 
 fn string_setting<'a>(table: &'a DeTable<'_>, key: &str) -> Result<&'a str> {
     setting(table, key)?
         .as_str()
-        .ok_or_else(|| format!("expected a string for '{key}'"))
+        .ok_or_else(|| format!("expected a string for '{key}'").into())
 }
 
 fn settings_table<'a, 'i>(value: &'a DeValue<'i>, keys: &[&str]) -> Result<&'a DeTable<'i>> {
@@ -61,7 +62,7 @@ fn settings_table<'a, 'i>(value: &'a DeValue<'i>, keys: &[&str]) -> Result<&'a D
     for key in table.keys() {
         let name = key.get_ref().as_ref();
         if !keys.contains(&name) {
-            return Err(format!("unknown field '{name}'"));
+            return Err(format!("unknown field '{name}'").into());
         }
     }
     Ok(table)
@@ -71,16 +72,16 @@ impl Config {
     pub(crate) fn load(root: &Path) -> Result<Self> {
         let p = path(root, "site/config.toml")?;
         let source = text(&p, 16_384)?;
-        frontmatter::site_config(&source)
-            .and_then(|(v, lines)| Self::parse(&v, &lines))
-            .map_err(|e| format!("{}: {e}", p.display()))
+        let (values, lines) =
+            frontmatter::site_config(&source).map_err(|e| Diagnostic::at(p.display(), e))?;
+        Self::parse(&values, &lines).map_err(|e| Diagnostic::at(p.display(), e))
     }
     fn parse(v: &DeTable<'_>, lines: &frontmatter::FieldLines) -> Result<Self> {
         let get = |k| -> Result<String> {
             string_setting(v, k)
-                .and_then(|s| required_text(s, k, 4096))
+                .and_then(|s| required_text(s, k, 4096).map_err(Into::into))
                 .map(str::to_owned)
-                .map_err(|e| lines.error(k, e))
+                .map_err(|e| lines.error(k, e.into_message()).into())
         };
         let title = get("title")?;
         let sitename = get("sitename")?;
@@ -100,11 +101,14 @@ impl Config {
                 !(2..=8).contains(&p.len()) || !p.bytes().all(|b| b.is_ascii_alphanumeric())
             })
         {
-            return Err(lines.error("language", "invalid language tag".into()));
+            return Err(lines
+                .error("language", "invalid language tag".into())
+                .into());
         }
-        let (home_articles, home_tags) = Self::home(v).map_err(|e| lines.error("home", e))?;
-        let profiles = Self::profiles(v).map_err(|e| lines.error("profiles", e))?;
-        let csp = Self::policy(v).map_err(|e| lines.error("csp", e))?;
+        let (home_articles, home_tags) =
+            Self::home(v).map_err(|e| lines.error("home", e.into_message()))?;
+        let profiles = Self::profiles(v).map_err(|e| lines.error("profiles", e.into_message()))?;
+        let csp = Self::policy(v).map_err(|e| lines.error("csp", e.into_message()))?;
         let site = record([
             ("title", title.as_str().into()),
             ("sitename", sitename.as_str().into()),
@@ -133,7 +137,7 @@ impl Config {
             setting(home, key)?
                 .as_integer()
                 .and_then(|n| usize::from_str_radix(n.as_str(), n.radix()).ok())
-                .ok_or_else(|| format!("expected a nonnegative integer for 'home.{key}'"))
+                .ok_or_else(|| format!("expected a nonnegative integer for 'home.{key}'").into())
         };
         let home_articles = count("articles")?;
         let home_tags = count("tags")?;
@@ -218,7 +222,7 @@ impl Config {
                         .as_array()
                         .ok_or("expected an array of origins")?;
                     if l.len() > 32 {
-                        return Err(format!("too many origins for {d}"));
+                        return Err(format!("too many origins for {d}").into());
                     }
                     for origin in l {
                         let value = origin
@@ -226,7 +230,7 @@ impl Config {
                             .as_str()
                             .ok_or("expected a string for an origin")?;
                         if !checked_url(value)?.1.is_empty() {
-                            return Err(format!("expected HTTPS origin for {d}"));
+                            return Err(format!("expected HTTPS origin for {d}").into());
                         }
                         s.push(' ');
                         s.push_str(value)
@@ -334,10 +338,12 @@ impl Metadata {
             "templates/page.html"
         });
         if !safe_file(layout) || !layout.starts_with("templates/") || !layout.ends_with(".html") {
-            return Err(lines.error(
-                "layout",
-                "layout must name an HTML file under templates/".into(),
-            ));
+            return Err(lines
+                .error(
+                    "layout",
+                    "layout must name an HTML file under templates/".into(),
+                )
+                .into());
         }
         let mut metadata = Self {
             title,
@@ -349,23 +355,29 @@ impl Metadata {
         };
         if article {
             if fields.date.as_deref().is_some_and(|d| d != date) {
-                return Err(lines.error("date", format!("date must match directory date {date}")));
+                return Err(lines
+                    .error("date", format!("date must match directory date {date}"))
+                    .into());
             }
             let mut unique = BTreeSet::new();
             for label in &fields.tags {
                 if label.trim() != label || label.chars().count() > 48 {
-                    return Err(lines.error("tags", "invalid tag label".into()));
+                    return Err(lines.error("tags", "invalid tag label".into()).into());
                 }
                 let tag = Tag::parse(label).map_err(|e| lines.error("tags", e))?;
                 if !unique.insert(tag.slug().to_owned()) {
-                    return Err(lines.error("tags", format!("duplicate tag '{label}'")));
+                    return Err(lines
+                        .error("tags", format!("duplicate tag '{label}'"))
+                        .into());
                 }
                 metadata.tags.push(tag);
             }
             metadata.cover = Self::cover(fields.cover, fields.alt.as_deref(), dir, files, lines)?;
         } else if let Some(n) = fields.menu_order {
             if n == 0 {
-                return Err(lines.error("menu_order", "menu_order must be positive".into()));
+                return Err(lines
+                    .error("menu_order", "menu_order must be positive".into())
+                    .into());
             }
             metadata.order = Some(n)
         }
@@ -380,7 +392,7 @@ impl Metadata {
     ) -> Result<Option<Cover>> {
         if !enabled {
             if alt.is_some() {
-                return Err(lines.error("alt", "alt requires cover=true".into()));
+                return Err(lines.error("alt", "alt requires cover=true".into()).into());
             }
             return Ok(None);
         }
@@ -389,10 +401,12 @@ impl Metadata {
             .filter(|name| files.iter().any(|f| f == name))
             .collect();
         let [file] = candidates[..] else {
-            return Err(lines.error(
-                "cover",
-                "cover=true requires exactly one cover.jpg, cover.png or cover.webp".into(),
-            ));
+            return Err(lines
+                .error(
+                    "cover",
+                    "cover=true requires exactly one cover.jpg, cover.png or cover.webp".into(),
+                )
+                .into());
         };
         let (width, height) = cover_size(&dir.join(file))?;
         let alt = if let Some(text) = alt {
@@ -428,26 +442,39 @@ pub(crate) struct Catalog {
     pub(crate) tags: Vec<(Tag, usize)>,
     pub(crate) attachments: BTreeMap<String, Blob>,
 }
-#[derive(Default)]
 struct MarkdownBudget {
     bytes: usize,
     nodes: usize,
+    attribute_bytes_left: usize,
+}
+impl Default for MarkdownBudget {
+    fn default() -> Self {
+        Self {
+            bytes: 0,
+            nodes: 0,
+            attribute_bytes_left: 32 * 1024 * 1024,
+        }
+    }
 }
 impl MarkdownBudget {
     fn parse(&mut self, source: &str, data: &str, header_lines: usize) -> Result<Document> {
         if data.len() > 262_144 {
-            return Err(format!("{source}: Markdown exceeds 256 KiB"));
+            return Err(Diagnostic::at(source, "Markdown exceeds 256 KiB"));
         }
         self.bytes += data.len();
         if self.bytes > 33_554_432 {
-            return Err(format!("{source}: exceeds catalog Markdown budget"));
+            return Err(Diagnostic::at(source, "exceeds catalog Markdown budget"));
         }
-        let doc =
-            Document::parse_after(data, header_lines).map_err(|e| format!("{source}: {e}"))?;
+        let doc = Document::parse_with_attribute_budget(
+            data,
+            header_lines,
+            &mut self.attribute_bytes_left,
+        )
+        .map_err(|e| Diagnostic::at(source, e))?;
         let count = doc.node_count();
         self.nodes += count;
         if count > 10_000 || self.nodes > 200_000 {
-            return Err(format!("{source}: exceeds Markdown node budget"));
+            return Err(Diagnostic::at(source, "exceeds Markdown node budget"));
         }
         Ok(doc)
     }
@@ -472,14 +499,20 @@ impl Catalog {
                 continue;
             }
             if y.len() != 4 || !y.bytes().all(|b| b.is_ascii_digit()) {
-                return Err(format!("content/articles/{y}: invalid year"));
+                return Err(Diagnostic::at(
+                    format_args!("content/articles/{y}"),
+                    "invalid year",
+                ));
             }
             for (m, isdir) in entries(&articles.join(&y))? {
                 if !isdir {
                     continue;
                 }
                 if !valid_date(&format!("{y}-{m}-01")) {
-                    return Err(format!("content/articles/{y}/{m}: invalid month"));
+                    return Err(Diagnostic::at(
+                        format_args!("content/articles/{y}/{m}"),
+                        "invalid month",
+                    ));
                 }
                 for (d, isdir) in entries(&articles.join(&y).join(&m))? {
                     if !isdir {
@@ -487,7 +520,7 @@ impl Catalog {
                     }
                     let date = format!("{y}-{m}-{d}");
                     if !valid_date(&date) {
-                        return Err(format!("invalid article directory date {date}"));
+                        return Err(format!("invalid article directory date {date}").into());
                     }
                     for (n, isdir) in entries(&articles.join(&y).join(&m).join(&d))? {
                         if isdir {
@@ -512,11 +545,14 @@ impl Catalog {
         let mut tags = BTreeMap::<String, (Tag, usize)>::new();
         for (rel, slug, date) in dirs {
             let p = path(root, &rel)?;
-            let slug = Slug::parse(&slug).map_err(|e| format!("{rel}: {e}"))?;
+            let slug = Slug::parse(&slug).map_err(|e| Diagnostic::at(&rel, e))?;
             let article = !date.is_empty();
             let route = Route::item(&slug, article);
             if !routes.insert(route.clone()) {
-                return Err(format!("{rel}: duplicate route {}", route.as_str()));
+                return Err(Diagnostic::at(
+                    &rel,
+                    format_args!("duplicate route {}", route.as_str()),
+                ));
             }
             let source_name = if article { "article.md" } else { "page.md" };
             let files = walk(&p)?;
@@ -524,38 +560,41 @@ impl Catalog {
                 .iter()
                 .find(|f| f.eq_ignore_ascii_case(source_name) && *f != source_name)
             {
-                return Err(format!(
-                    "{rel}/{alias}: use the exact filename '{source_name}'"
+                return Err(Diagnostic::at(
+                    format_args!("{rel}/{alias}"),
+                    format_args!("use the exact filename '{source_name}'"),
                 ));
             }
             if !files.iter().any(|f| f == source_name) {
-                return Err(format!("{rel}/{source_name}: missing required file"));
+                return Err(Diagnostic::at(
+                    format_args!("{rel}/{source_name}"),
+                    "missing required file",
+                ));
             }
             let source = format!("{rel}/{source_name}");
             let data = text(&path(root, &source)?, 262_144 + frontmatter::MAX_HEADER)?;
-            let markdown = data.strip_prefix('\u{feff}').unwrap_or(&data);
-            let header = frontmatter::split(markdown).map_err(|e| format!("{source}: {e}"))?;
+            let markdown = data.trim_prefix('\u{feff}');
+            let header = frontmatter::split(markdown).map_err(|e| Diagnostic::at(&source, e))?;
             let (body, lines) = header.as_ref().map_or((markdown, 0), |h| (h.body, h.lines));
             let mut doc = budget.parse(&source, body, lines)?;
             let mut field_lines = frontmatter::FieldLines::default();
             let fields = match header {
                 Some(h) => h
                     .fields(article, &mut field_lines)
-                    .map_err(|e| format!("{source}: {e}"))?,
+                    .map_err(|e| Diagnostic::at(&source, e))?,
                 None => frontmatter::ContentFields::default(),
             };
             let metadata = Metadata::parse(fields, &mut doc, &date, &p, &files, &field_lines)
-                .map_err(|e| format!("{source}: {e}"))?;
+                .map_err(|e| Diagnostic::at(&source, e))?;
             if let Some(order) = metadata.order
                 && (!orders.insert(order) || orders.len() > 4)
             {
-                return Err(format!(
-                    "{}: {}",
-                    source,
+                return Err(Diagnostic::at(
+                    &source,
                     field_lines.error(
                         "menu_order",
-                        "duplicate menu_order or more than four menu pages".into()
-                    )
+                        "duplicate menu_order or more than four menu pages".into(),
+                    ),
                 ));
             }
             for tag in &metadata.tags {
@@ -563,13 +602,12 @@ impl Catalog {
                 let (first, count) = tags.entry(key).or_insert_with(|| (tag.clone(), 0));
                 if first != tag {
                     let (first, label) = (first.label(), tag.label());
-                    return Err(format!(
-                        "{}: {}",
-                        source,
+                    return Err(Diagnostic::at(
+                        &source,
                         field_lines.error(
                             "tags",
-                            format!("inconsistent tag labels '{first}' and '{label}'")
-                        )
+                            format!("inconsistent tag labels '{first}' and '{label}'"),
+                        ),
                     ));
                 }
                 *count += 1;
@@ -588,7 +626,7 @@ impl Catalog {
                 source,
             };
             if files.len() - 1 > 128 {
-                return Err(format!("{rel}: too many attachments"));
+                return Err(Diagnostic::at(&rel, "too many attachments"));
             }
             for f in files {
                 if f == source_name {
@@ -600,15 +638,19 @@ impl Catalog {
                         || part.to_ascii_lowercase().ends_with(".bak")
                         || (part.starts_with('#') && part.ends_with('#'))
                 }) {
-                    return Err(format!(
-                        "{rel}/{f}: hidden files and editor backups cannot be published as attachments"
+                    return Err(Diagnostic::at(
+                        format_args!("{rel}/{f}"),
+                        "hidden files and editor backups cannot be published as attachments",
                     ));
                 }
                 if f.split('/')
                     .next()
                     .is_some_and(|n| n.eq_ignore_ascii_case("index.html"))
                 {
-                    return Err(format!("{rel}/{f}: reserved output name"));
+                    return Err(Diagnostic::at(
+                        format_args!("{rel}/{f}"),
+                        "reserved output name",
+                    ));
                 }
                 let out = format!("{}{f}", item.route.as_str().trim_start_matches('/'));
                 c.attachments.insert(out, Blob::file(p.join(f))?);

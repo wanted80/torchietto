@@ -34,6 +34,7 @@ fn failed_snapshot_writes_report_the_file_and_skip_activation() -> io::Result<()
         failure
             .err()
             .expect("valid test fixture")
+            .message()
             .contains("preview snapshot page.html")
     );
     assert!(
@@ -44,6 +45,7 @@ fn failed_snapshot_writes_report_the_file_and_skip_activation() -> io::Result<()
         )
         .err()
         .expect("valid test fixture")
+        .message()
         .contains("no storage")
     );
     let snap = Snapshot::from_files(String::new(), BTreeMap::new(), private_file())

@@ -42,9 +42,9 @@ fn focused_tests_detect_application_regressions() -> std::io::Result<()> {
         ),
         (
             cli,
-            "crates/native/src/lib.rs",
-            r#"println!("Torchietto {}", env!("CARGO_PKG_VERSION"))"#,
-            r#"println!("Torchietto")"#,
+            "crates/native/src/terminal.rs",
+            r#"concat!("Torchietto ", env!("CARGO_PKG_VERSION"))"#,
+            r#""Torchietto""#,
             "cli::terminal_workflow_and_usage_errors",
         ),
         (

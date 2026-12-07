@@ -2,7 +2,9 @@
 
 Torchietto is a native Rust publisher. Use the development container for builds, formatting, linting, and tests. The compiler version comes from `rust-toolchain.toml`. Keep that pin aligned with CI and release builds.
 
-Read the [Rust contributor skill](.agents/skills/rust-best-practices/SKILL.md) and its relevant chapters when writing or reviewing Rust. Keep its revision in [skills-lock.json](skills-lock.json). The separate `torchietto-authoring` skill ships with initialized sites and explains how to write content and customize themes.
+Read the [Rust contributor skill](.agents/skills/rust-best-practices/SKILL.md) and its relevant chapters when writing or reviewing Rust. Keep its revision in [skills-lock.json](skills-lock.json). Use the [Torchietto Rust style skill](.agents/skills/torchietto-rust-style/SKILL.md) alongside it for guidance from Google's Rust Style Guide.
+
+The separate `torchietto-authoring` skill ships with initialized sites and explains how to write content and customize themes.
 
 ## Engine boundaries
 

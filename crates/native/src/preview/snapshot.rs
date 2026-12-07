@@ -65,7 +65,7 @@ fn private_file_in(
 fn decoded_path(path: &str) -> Option<String> {
     path.split('/')
         .map(decode)
-        .collect::<Result<Vec<_>>>()
+        .collect::<std::result::Result<Vec<_>, _>>()
         .ok()
         .map(|s| s.join("/"))
 }

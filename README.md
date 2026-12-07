@@ -10,6 +10,8 @@ The newest article appears in full on the homepage. Readers can browse dated art
 
 Choose an installation method in [Install and run Torchietto](INSTALL.md). Then run these commands in a new site directory. For automated builds, the setup action installs the release pinned by your workflow. [GitHub Actions setup guide](INSTALL.md#set-up-torchietto-in-github-actions)
 
+Run `torchietto --help` to see the available commands or `torchietto preview --help` for preview options.
+
 ```sh
 torchietto init
 torchietto new page about
@@ -55,11 +57,24 @@ tags = ["Field notes", "Coast"]
 The night tide left a ribbon of eelgrass across the steps.
 ```
 
-The leading `#` heading supplies the title. The first paragraph supplies the description, shortened to 320 characters when necessary. Explicit `title` and `description` strings override these defaults. With an explicit title, Markdown headings belong to the body. An article defaults to its directory date and an empty tag list. For a cover, add one `cover.jpg`, `cover.png`, or `cover.webp`, set `cover = true`, and optionally add `alt`. Keep other attachments beside the source and link to them with relative Markdown links.
+The leading `#` heading supplies the title. The first top-level paragraph with text supplies the description, shortened to 320 characters when necessary. Torchietto uses the first paragraph with text in a quote or list if the body has no top-level paragraph with text. Explicit `title` and `description` strings override these defaults. With an explicit title, Markdown headings belong to the body. An article defaults to its directory date and an empty tag list. For a cover, add one `cover.jpg`, `cover.png`, or `cover.webp`, set `cover = true`, and optionally add `alt`. Keep other attachments beside the source and link to them with relative Markdown links.
+
+Embed an image with `![Chart of the harbor](images/harbor.svg)`. Use empty brackets for a decorative image and percent-encode spaces in filenames as `%20`. Add an optional title with `![Chart of the harbor](images/harbor.svg "Harbor tides")`. Validation checks local image paths.
+
+The default content security policy allows local images. To load external images, add each HTTPS origin once under `[csp]` in `site/config.toml`.
+
+```toml
+[csp]
+img-src = ["https://images.example.com"]
+```
 
 Every attachment in an article or page directory is public, including unlinked files. Validation reports hidden paths and editor backups (`*~`, `*.bak`, and `#…#`). Keep these outside the content directory.
 
-Use paragraphs, headings from `#` through `###`, flat lists, fenced code, inline code, emphasis, strong text, strikethrough, links, and thematic breaks. Start at heading level one and keep subsequent heading levels contiguous. Author text is HTML-escaped. Page URLs use their slug at the site root. Navigation follows `menu_order`. Article archives sort newest first and tag labels retain their spelling.
+Use headings from `#` through `###`, fenced and inline code, emphasis, strong text, strikethrough, and thematic breaks. Start at heading level one and keep subsequent heading levels contiguous. Prefix quote lines with `>` and end a line with two spaces or a backslash for a hard break within a paragraph.
+
+Indent nested lists to the start of their parent item’s text. Use `- [ ]` and `- [x]` for read-only checklists. Write pipe tables with a header and a dash separator row, using colons such as `:---:` and `---:` to align columns. The header sets the maximum number of cells per row. Reuse URLs with `[Label][name]` and `![Description][name]`, followed by a definition such as `[name]: images/harbor.svg` on its own line. The bundled theme frames images that sit on a paragraph of their own.
+
+Author text is HTML-escaped. Page URLs use their slug at the site root. Navigation follows `menu_order`. Article archives sort newest first and tag labels retain their spelling.
 
 ## Change an article card
 

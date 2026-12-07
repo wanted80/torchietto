@@ -60,6 +60,8 @@ fn mime(name: &str) -> &'static str {
         .extension()
         .and_then(|s| s.to_str())
         .unwrap_or("")
+        .to_ascii_lowercase()
+        .as_str()
     {
         "html" => "text/html; charset=utf-8",
         "css" => "text/css",

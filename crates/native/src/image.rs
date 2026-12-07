@@ -1,5 +1,8 @@
 //! Read only the image headers needed for intrinsic cover dimensions.
-use crate::fsutil::{Result, at};
+use crate::{
+    diagnostic::Diagnostic,
+    fsutil::{Result, at},
+};
 use std::{
     fs::File,
     io::{BufReader, Read, Seek, SeekFrom},
@@ -10,7 +13,7 @@ pub(crate) fn cover_size(path: &Path) -> Result<(usize, usize)> {
     let mut b = [0u8; 30];
     let len = at(path, f.read(&mut b))?;
     let d = &b[..len];
-    let invalid = || format!("{}: invalid cover header or extension", path.display());
+    let invalid = || Diagnostic::at(path.display(), "invalid cover header or extension");
     let (w, h) = match path.extension().and_then(|s| s.to_str()) {
         Some("png") if d.len() >= 24 && d.starts_with(b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR") => {
             (be32(&d[16..20]), be32(&d[20..24]))
@@ -63,9 +66,9 @@ pub(crate) fn cover_size(path: &Path) -> Result<(usize, usize)> {
         _ => return Err(invalid()),
     };
     if w == 0 || h == 0 || w > 32768 || h > 32768 {
-        return Err(format!(
-            "{}: dimensions must be 1 through 32768 pixels",
-            path.display()
+        return Err(Diagnostic::at(
+            path.display(),
+            "dimensions must be 1 through 32768 pixels",
         ));
     }
     Ok((w as usize, h as usize))

@@ -10,6 +10,25 @@ from workspace import create_site
 
 
 class PreviewReload(BrowserCase):
+    def test_preview_loads_an_svg_with_an_uppercase_extension(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            create_site(self.binary, root)
+            about = root / "content/pages/about"
+            (about / "harbor.SVG").write_text(
+                '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="24">'
+                '<rect width="32" height="24"/></svg>',
+                encoding="utf-8",
+            )
+            with (about / "page.md").open("a", encoding="utf-8") as source:
+                source.write("\n\n![Harbor chart](harbor.SVG)\n")
+            with preview_server(self.binary, root) as base, self.browser.new_context() as context:
+                page = context.new_page()
+                page.goto(base + "about/")
+                image = page.get_by_role("img", name="Harbor chart", exact=True)
+                expect(image).to_have_attribute("src", "/notes/about/harbor.SVG")
+                self.assertEqual(image.evaluate("img => img.naturalWidth"), 32)
+
     def test_private_preview_recovers_and_tracks_the_deployment_path(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

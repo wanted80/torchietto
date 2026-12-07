@@ -1,3 +1,4 @@
+use crate::diagnostic::Diagnostic;
 use std::{
     ffi::OsString,
     fs::{self, File},
@@ -5,14 +6,14 @@ use std::{
     path::{Path, PathBuf},
 };
 use torchietto_model::safe_file;
-pub(crate) type Result<T> = std::result::Result<T, String>;
+pub(crate) type Result<T> = std::result::Result<T, Diagnostic>;
 pub(crate) fn at<T>(path: &Path, r: io::Result<T>) -> Result<T> {
-    r.map_err(|e| format!("{}: {e}", path.display()))
+    r.map_err(|e| Diagnostic::at(path.display(), e))
 }
 /// Check each existing component, including the parent directories of optional files.
 pub(crate) fn path(root: &Path, rel: &str) -> Result<PathBuf> {
     if !safe_file(rel) {
-        return Err(format!("invalid relative path '{rel}'"));
+        return Err(format!("invalid relative path '{rel}'").into());
     }
     let mut cur = root.to_owned();
     let mut names = rel.split('/').peekable();
@@ -20,10 +21,13 @@ pub(crate) fn path(root: &Path, rel: &str) -> Result<PathBuf> {
         cur.push(name);
         match fs::symlink_metadata(&cur) {
             Ok(m) if m.is_symlink() => {
-                return Err(format!("{}: symbolic links are unsupported", cur.display()));
+                return Err(Diagnostic::at(
+                    cur.display(),
+                    "symbolic links are unsupported",
+                ));
             }
             Ok(m) if names.peek().is_some() && !m.is_dir() => {
-                return Err(format!("{}: expected a directory", cur.display()));
+                return Err(Diagnostic::at(cur.display(), "expected a directory"));
             }
             Ok(_) => {}
             Err(e) if e.kind() == io::ErrorKind::NotFound => {}
@@ -36,9 +40,9 @@ pub(crate) fn read(p: &Path, limit: usize) -> Result<Vec<u8>> {
     let f = at(p, File::open(p))?;
     let m = at(p, f.metadata())?;
     if !m.is_file() || m.len() > limit as u64 {
-        return Err(format!(
-            "{}: expected a regular file within {limit} bytes",
-            p.display()
+        return Err(Diagnostic::at(
+            p.display(),
+            format_args!("expected a regular file within {limit} bytes"),
         ));
     }
     read_bounded(p, f, limit)
@@ -51,16 +55,19 @@ fn read_bounded(p: &Path, file: impl Read, limit: usize) -> Result<Vec<u8>> {
             .read_to_end(&mut b),
     )?;
     if b.len() > limit {
-        return Err(format!("{}: exceeds {limit} bytes", p.display()));
+        return Err(Diagnostic::at(
+            p.display(),
+            format_args!("exceeds {limit} bytes"),
+        ));
     }
     Ok(b)
 }
 pub(crate) fn text(p: &Path, limit: usize) -> Result<String> {
-    String::from_utf8(read(p, limit)?).map_err(|e| format!("{}: {e}", p.display()))
+    String::from_utf8(read(p, limit)?).map_err(|e| Diagnostic::at(p.display(), e))
 }
 fn utf8_name(dir: &Path, name: OsString) -> Result<String> {
     name.into_string()
-        .map_err(|_| format!("{}: non-UTF-8 filename", dir.display()))
+        .map_err(|_| Diagnostic::at(dir.display(), "non-UTF-8 filename"))
 }
 pub(crate) fn entries(dir: &Path) -> Result<Vec<(String, bool)>> {
     let mut files = Vec::new();
@@ -69,9 +76,9 @@ pub(crate) fn entries(dir: &Path) -> Result<Vec<(String, bool)>> {
         let t = at(dir, e.file_type())?;
         let name = utf8_name(dir, e.file_name())?;
         if !safe_file(&name) || !(t.is_file() || t.is_dir()) {
-            return Err(format!(
-                "{}: expected a portable filename and regular file or directory",
-                e.path().display()
+            return Err(Diagnostic::at(
+                e.path().display(),
+                "expected a portable filename and regular file or directory",
             ));
         }
         files.push((name, t.is_dir()))
@@ -91,7 +98,7 @@ fn scan_tree(dir: &Path, limit: usize) -> Result<Vec<String>> {
         limit: usize,
     ) -> Result<()> {
         if depth > 16 {
-            return Err(format!("{}: excessive directory nesting", dir.display()));
+            return Err(Diagnostic::at(dir.display(), "excessive directory nesting"));
         }
         for (n, d) in entries(dir)? {
             let rel = format!("{prefix}{n}");

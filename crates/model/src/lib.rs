@@ -257,7 +257,7 @@ pub fn authority(value: &str, default_port: u16) -> Option<(&str, u16)> {
         let h = &value[..i];
         if h.is_empty()
             || h.len() > 253
-            || !h.strip_suffix('.').unwrap_or(h).split('.').all(|label| {
+            || !h.trim_suffix('.').split('.').all(|label| {
                 !label.is_empty()
                     && label.len() <= 63
                     && !label.starts_with('-')

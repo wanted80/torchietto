@@ -3,7 +3,9 @@ name: torchietto-authoring
 description: Create and edit content, site configuration, and theme overrides in a Torchietto author workspace. Use for publishing a site with the installed native CLI.
 ---
 
-Run `torchietto inspect capabilities --json` to discover commands. Read `inspect config --json` or `inspect content --json` before changing source formats. Run `new page <slug>` or `new article <slug> --date=YYYY-MM-DD`, then edit the single Markdown draft. Put TOML fields between `+++` lines at the top. A leading heading and opening paragraph can supply the title and description. Site settings live in `site/config.toml`. Keep relative attachments with their item.
+Run `torchietto inspect capabilities --json` to discover commands. Read `inspect config --json` or `inspect content --json` before changing source formats. Run `new page <slug>` or `new article <slug> --date=YYYY-MM-DD`, then edit the single Markdown draft. Put TOML fields between `+++` lines at the top. A leading heading and opening paragraph can supply the title and description. Site settings live in `site/config.toml`. Keep relative attachments with their item. Embed images with `![Description](images/chart.svg)` and use empty brackets for decorative images.
+
+Use `>` on each blockquote line and a trailing backslash for a hard line break. Indent nested list items to their parent's text and use `- [ ]` or `- [x]` for tasks. Pipe tables use a header row and a dash separator row. Reuse link and image URLs with definitions such as `[chart]: images/chart.svg` and a reference such as `![Harbor chart][chart]`.
 
 For article-card changes, inspect the effective contract and export the bundled file.
 

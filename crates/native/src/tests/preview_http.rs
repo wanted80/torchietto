@@ -68,6 +68,7 @@ fn serves_supported_media_types() {
         ("gif", "image/gif"),
         ("woff", "font/woff"),
         ("svg", "image/svg+xml"),
+        ("SVG", "image/svg+xml"),
         ("png", "image/png"),
         ("jpg", "image/jpeg"),
         ("webp", "image/webp"),
