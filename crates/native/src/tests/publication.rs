@@ -51,12 +51,12 @@ fn inserting_outputs_checks_collisions_names_and_combined_size() -> Result<()> {
     assert!(
         outputs
             .insert("file".into(), file())
-            .is_err_and(|error| error.contains("collision"))
+            .is_err_and(|error| error.message().contains("collision"))
     );
     assert!(
         outputs
             .insert("con".into(), file())
-            .is_err_and(|error| error.contains("nonportable"))
+            .is_err_and(|error| error.message().contains("nonportable"))
     );
     assert_eq!(outputs.bytes, 3);
     outputs.bytes = 1_073_741_821;
@@ -64,7 +64,7 @@ fn inserting_outputs_checks_collisions_names_and_combined_size() -> Result<()> {
     assert!(
         outputs
             .insert("too-large".into(), file())
-            .is_err_and(|error| error.contains("1 GiB"))
+            .is_err_and(|error| error.message().contains("1 GiB"))
     );
     assert_eq!(date_label("2020-03"), "");
     Ok(())
@@ -81,7 +81,7 @@ fn failed_initial_activation_does_not_create_a_publication() -> std::io::Result<
         &|a, b| fs::rename(a, b),
         &|_| panic!("unexpected backup"),
     );
-    assert!(result.is_err_and(|error| error.contains("missing-stage")));
+    assert!(result.is_err_and(|error| error.message().contains("missing-stage")));
     assert!(!public.exists());
     Ok(())
 }

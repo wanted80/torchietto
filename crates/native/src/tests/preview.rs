@@ -58,7 +58,7 @@ fn watcher_detects_edits_across_individually_valid_asset_trees() -> Result<()> {
 pub(super) fn fixture() -> Arc<Preview> {
     let dir = crate::workspace::TempDir::new().expect("valid test fixture");
     crate::init(&dir.path).expect("valid test fixture");
-    let site = Snapshot::freeze(validate(&dir.path).expect("valid test fixture"))
+    let site = Snapshot::freeze(validate_site(&dir.path).expect("valid test fixture"))
         .expect("valid test fixture");
     Arc::new(Preview {
         state: Mutex::new(State {
@@ -102,7 +102,7 @@ fn watcher_retries_interleaved_edits_and_suppresses_duplicate_errors() {
     watch.complete(
         &preview,
         Ok(4),
-        validate(&dir.path).and_then(Snapshot::freeze),
+        validate_site(&dir.path).and_then(Snapshot::freeze),
     );
     assert!(preview.state.lock().expect("preview state").error.is_none());
 }
@@ -145,7 +145,7 @@ fn unavailable_listen_address_is_reported() -> io::Result<()> {
     let port = occupied.local_addr()?.port();
     assert!(
         run(Path::new("."), "127.0.0.1", port)
-            .is_err_and(|e| e.contains(&format!("127.0.0.1:{port}")))
+            .is_err_and(|e| e.message().contains(&format!("127.0.0.1:{port}")))
     );
     Ok(())
 }

@@ -26,10 +26,27 @@ fn rejects_malformed_declarations_with_source_diagnostics() {
     ] {
         let message = bundle(&sheets(css)).expect_err("fixture must be rejected");
         assert!(
-            message.contains("main.css:1:") && message.contains(error),
+            message.message().contains("main.css:1:") && message.message().contains(error),
             "{message}"
         );
     }
+}
+#[test]
+fn stylesheet_diagnostics_count_source_lines_after_comments() {
+    let message = bundle(&sheets("/* A note. */\n\nurl(missing.png)")).expect_err("missing asset");
+    assert_eq!(
+        message.location(),
+        Some(("site/src/main.css", Some(3), "missing asset 'missing.png'"))
+    );
+}
+#[test]
+fn invalid_utf8_in_a_stylesheet_names_the_file() {
+    let files = BTreeMap::from([("main.css".into(), Blob::Bundled(b"body {\xff}"))]);
+    let message = bundle(&files).expect_err("invalid stylesheet bytes");
+    let (path, line, detail) = message.location().expect("stylesheet location");
+    assert_eq!(path, "site/src/main.css");
+    assert_eq!(line, None);
+    assert!(detail.contains("invalid utf-8"), "{detail}");
 }
 #[test]
 fn preserves_module_semantics_and_checks_css_line_continuations() -> Result<()> {
@@ -57,21 +74,24 @@ fn sheet_limits_report_missing_files_and_excess_expansion() {
     };
     assert!(
         css.sheet("absent")
-            .is_err_and(|error| error.contains("missing asset"))
+            .is_err_and(|error| error.message().contains("missing asset"))
     );
     css.sheets = 4096;
     assert!(
         css.sheet("main.css")
-            .is_err_and(|error| error.contains("4096"))
+            .is_err_and(|error| error.message().contains("4096"))
     );
     css.sheets = 0;
     css.stack = vec!["parent".into(); 32];
     assert!(
         css.sheet("main.css")
-            .is_err_and(|error| error.contains("32 levels"))
+            .is_err_and(|error| error.message().contains("32 levels"))
     );
     css.output = " ".repeat(LIMIT);
-    assert!(css.append("x").is_err_and(|error| error.contains("4 MiB")));
+    assert!(
+        css.append("x")
+            .is_err_and(|error| error.message().contains("4 MiB"))
+    );
 }
 
 #[test]
@@ -86,7 +106,7 @@ fn expands_local_imports_and_rebases_urls() -> Result<()> {
         "sub/extra.css".into(),
         Blob::Bundled(b"@import '../main.css';"),
     );
-    assert!(bundle(&files).is_err_and(|e| e.contains("cycle")));
+    assert!(bundle(&files).is_err_and(|e| e.message().contains("cycle")));
     assert_eq!(unescape_string(r"im\gage"), "imgage");
     assert_eq!(unescape_string("image.png"), "image.png");
     assert!(resolve("main.css", "../image.png").is_err());

@@ -1,6 +1,7 @@
 use crate::{
     assets::{Assets, Blob},
     catalog::{Catalog, Config, Item, link},
+    diagnostic::Diagnostic,
     fsutil::*,
 };
 use std::{
@@ -242,7 +243,7 @@ struct Outputs {
 impl Outputs {
     fn insert(&mut self, name: String, data: Blob) -> Result<()> {
         if !safe_file(&name) {
-            return Err(format!("nonportable output path: {name}"));
+            return Err(format!("nonportable output path: {name}").into());
         }
         let bytes = self.bytes.saturating_add(data.len());
         if bytes > 1_073_741_824 {
@@ -250,7 +251,7 @@ impl Outputs {
         }
         match self.files.entry(name) {
             std::collections::btree_map::Entry::Occupied(entry) => {
-                Err(format!("output collision at {}", entry.key()))
+                Err(format!("output collision at {}", entry.key()).into())
             }
             std::collections::btree_map::Entry::Vacant(entry) => {
                 self.bytes = bytes;
@@ -261,7 +262,11 @@ impl Outputs {
     }
 }
 /// Read and validate a site, preparing its publication without writing output.
-pub fn validate(root: &Path) -> Result<Publication> {
+pub fn validate(root: &Path) -> std::result::Result<Publication, String> {
+    validate_site(root).map_err(Diagnostic::into_message)
+}
+
+pub(crate) fn validate_site(root: &Path) -> Result<Publication> {
     let root = at(root, root.canonicalize())?;
     let config = Config::load(&root)?;
     let mut catalog = Catalog::load(&root)?;
@@ -334,10 +339,7 @@ pub fn validate(root: &Path) -> Result<Publication> {
     let mut add = |p: Page<'_>| -> Result<()> {
         let name = output_name(p.route)?;
         let html = site.render(&p).map_err(|e| {
-            format!(
-                "{}: {e}",
-                p.item.map(|(i, _)| i.source.as_str()).unwrap_or(p.route)
-            )
+            Diagnostic::at(p.item.map(|(i, _)| i.source.as_str()).unwrap_or(p.route), e)
         })?;
         outputs.insert(name, html)
     };
@@ -444,7 +446,8 @@ pub fn validate(root: &Path) -> Result<Publication> {
             {
                 return Err(format!(
                     "output path collision at '{previous}' and '{component_path}' (from '{name}')"
-                ));
+                )
+                .into());
             }
         }
         let url = format!("/{}", encoded_path(name));
@@ -456,7 +459,7 @@ pub fn validate(root: &Path) -> Result<Publication> {
     for i in catalog.articles.iter().chain(&catalog.pages) {
         for (target, line) in i.doc.links() {
             validate_link(target, i.route.as_str(), &config, &targets)
-                .map_err(|e| format!("{}:{line}: {e}", i.source))?
+                .map_err(|e| Diagnostic::at_line(&i.source, line, e))?
         }
     }
     Ok(Publication {
@@ -471,7 +474,7 @@ fn output_name(route: &str) -> Result<String> {
         .trim_start_matches('/')
         .split('/')
         .map(decode)
-        .collect::<Result<Vec<_>>>()?
+        .collect::<std::result::Result<Vec<_>, _>>()?
         .join("/");
     if route.ends_with('/') {
         name.push_str("index.html")
@@ -516,7 +519,7 @@ fn validate_link(target: &str, route: &str, c: &Config, targets: &BTreeSet<Strin
     };
     let norm = normalized_path(&logical)?;
     if !targets.contains(&norm) {
-        return Err(format!("unresolved internal link '{target}' ({norm})"));
+        return Err(format!("unresolved internal link '{target}' ({norm})").into());
     }
     Ok(())
 }
@@ -584,16 +587,16 @@ fn recover(root: &Path) -> Result<()> {
 pub(crate) fn build(root: &Path) -> Result<(Publication, Option<String>)> {
     let _lock = publication_lock(root)?;
     recover(root)?;
-    let publication = validate(root)?;
+    let publication = validate_site(root)?;
     let warning = publish_locked(&publication)?;
     Ok((publication, warning))
 }
 /// Stage a complete validated site, preserving the previous publication on failure.
 /// Reject a snapshot whose output differs from the current site.
-pub fn publish(p: &Publication) -> Result<()> {
+pub fn publish(p: &Publication) -> std::result::Result<(), String> {
     let _lock = publication_lock(&p.root)?;
     recover(&p.root)?;
-    let current = validate(&p.root)?;
+    let current = validate_site(&p.root)?;
     if p.files.len() != current.files.len()
         || p.files.iter().any(|(name, blob)| {
             current
@@ -625,7 +628,10 @@ fn stage_publication(
     let stage = path(&p.root, ".torchietto-stage")?;
     for dir in [&output, &backup, &stage] {
         if dir.exists() && !dir.is_dir() {
-            return Err(format!("{}: expected publication directory", dir.display()));
+            return Err(Diagnostic::at(
+                dir.display(),
+                "expected publication directory",
+            ));
         }
     }
     if backup.exists() {

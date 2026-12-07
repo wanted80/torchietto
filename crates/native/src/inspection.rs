@@ -41,7 +41,7 @@ pub(crate) fn inspect(
         "config" => config(),
         "content" => Ok(content()),
         "capabilities" => Ok(capabilities()),
-        _ => Err(format!("unknown inspect subject '{subject}'")),
+        _ => Err(format!("unknown inspect subject '{subject}'").into()),
     }
 }
 fn field(ty: &str, rule: &str) -> Json {

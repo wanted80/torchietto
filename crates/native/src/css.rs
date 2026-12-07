@@ -1,6 +1,6 @@
 //! Inline local CSS imports and rebase their resource URLs. If an import needs
 //! the browser's cascade or namespace rules, retain the original module tree.
-use crate::{assets::Blob, fsutil::Result};
+use crate::{assets::Blob, diagnostic::Diagnostic, fsutil::Result};
 use std::collections::BTreeMap;
 use torchietto_model::{decode, encoded_path};
 
@@ -37,10 +37,7 @@ impl Bundle<'_> {
 
     fn sheet(&mut self, name: &str) -> Result<()> {
         if self.stack.iter().any(|entry| entry == name) {
-            return Err(format!(
-                "CSS import cycle: {} -> {name}",
-                self.stack.join(" -> ")
-            ));
+            return Err(format!("CSS import cycle: {} -> {name}", self.stack.join(" -> ")).into());
         }
         self.sheets += 1;
         if self.sheets > 4096 {
@@ -54,9 +51,10 @@ impl Bundle<'_> {
             .get(name)
             .ok_or_else(|| format!("missing asset '{name}'"))?;
         let bytes = blob.bytes(LIMIT)?;
-        let source = std::str::from_utf8(&bytes).map_err(|e| format!("site/src/{name}: {e}"))?;
+        let source = std::str::from_utf8(&bytes)
+            .map_err(|e| Diagnostic::at(format_args!("site/src/{name}"), e))?;
         self.stack.push(name.to_owned());
-        self.scan(name, source.strip_prefix('\u{feff}').unwrap_or(source))?;
+        self.scan(name, source.trim_prefix('\u{feff}'))?;
         self.stack.pop();
         if self.stack.is_empty() && self.keep_imports {
             self.output.clear();
@@ -70,7 +68,7 @@ impl Bundle<'_> {
         if let Some((path, _)) = &resource
             && !self.files.contains_key(path)
         {
-            return Err(format!("missing asset '{path}'"));
+            return Err(format!("missing asset '{path}'").into());
         }
         Ok(resource)
     }
@@ -80,12 +78,13 @@ impl Bundle<'_> {
         let mut copied = 0;
         let mut rules_started = false;
         let mut string_urls = Vec::new();
+        let path = format!("site/src/{name}");
         while i < source.len() {
             let at = i;
-            let error = |e: String| {
-                format!(
-                    "site/src/{name}:{}: {e}",
-                    1 + source[..at].bytes().filter(|&b| b == b'\n').count()
+            let error = |e: Diagnostic| {
+                e.with_context_at_line(
+                    &path,
+                    1 + source[..at].bytes().filter(|&b| b == b'\n').count(),
                 )
             };
             let rest = &source[i..];
@@ -353,7 +352,7 @@ fn resolve<'a>(owner: &str, reference: &'a str) -> Result<Option<(String, &'a st
         match decode(raw)?.as_str() {
             "" | "." => {}
             ".." if !path.is_empty() => path.truncate(path.rfind('/').unwrap_or(0)),
-            ".." => return Err(format!("'{reference}' escapes site/src/")),
+            ".." => return Err(format!("'{reference}' escapes site/src/").into()),
             part => {
                 if !path.is_empty() {
                     path.push('/');

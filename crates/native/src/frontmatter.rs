@@ -1,5 +1,5 @@
 //! Decode site settings and Markdown front matter from TOML with source positions.
-use crate::fsutil::Result;
+type Result<T> = std::result::Result<T, String>;
 use std::collections::BTreeMap;
 use toml::de::{DeTable, DeValue};
 

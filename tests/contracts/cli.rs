@@ -51,6 +51,155 @@ fn terminal_workflow_and_usage_errors() {
 }
 
 #[test]
+fn terminal_help_is_discoverable_and_piped_version_stays_on_one_line() {
+    let site = Site::empty();
+    let help = human(&site, &["--help"], 0);
+    assert!(help.contains("Publish a Markdown site."));
+    assert!(help.contains("torchietto <command> --help"));
+    assert!(!help.contains(['\x1b', '█']));
+    assert!(human(&site, &[], 2).contains("Create a page or article draft"));
+    let preview = human(&site, &["preview", "--help"], 0);
+    assert!(preview.contains("torchietto preview [--host=<host>] [--port=<port>]"));
+    assert_eq!(human(&site, &["help", "preview"], 0), preview);
+    let invalid = human(&site, &["buid"], 2);
+    assert!(invalid.starts_with("error: unknown command 'buid'\n"));
+    assert!(invalid.contains("torchietto --help"));
+    assert!(human(&site, &["help", "buid"], 2).contains("invalid arguments for 'help'"));
+    assert!(
+        human(&site, &["inspect", "content"], 2).contains("inspect requires a subject and --json")
+    );
+    let invalid_json = site.expect_status(&["buid"], 2);
+    assert_eq!(
+        text(&invalid_json, &["error", "code"]),
+        "cli.invalid_arguments"
+    );
+    assert_eq!(
+        human(&site, &["--version"], 0),
+        concat!("Torchietto ", env!("CARGO_PKG_VERSION"), "\n")
+    );
+    assert!(snapshot(site.root()).is_empty());
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn interactive_help_respects_terminal_color_settings() -> std::io::Result<()> {
+    let site = Site::empty();
+    let help = r#"exec "$TORCHIETTO_TEST_BIN" validate --help"#;
+    let no_args = r#"exec "$TORCHIETTO_TEST_BIN""#;
+    for (args, status, term, no_color, logo, color) in [
+        (help, 0, "xterm-256color", None, true, true),
+        (help, 0, "xterm-256color", Some(""), true, true),
+        (help, 0, "xterm-256color", Some("1"), true, false),
+        (help, 0, "dumb", None, false, false),
+        (no_args, 2, "xterm-256color", None, true, true),
+    ] {
+        let mut command = Command::new("script");
+        command
+            .current_dir(site.root())
+            .env("TORCHIETTO_TEST_BIN", BIN)
+            .env("TERM", term)
+            .env("SHELL", "/bin/sh")
+            .args(["-qec", args, "/dev/null"]);
+        if let Some(value) = no_color {
+            command.env("NO_COLOR", value);
+        } else {
+            command.env_remove("NO_COLOR");
+        }
+        let result = command.output()?;
+        let stdout = String::from_utf8_lossy(&result.stdout);
+        assert_eq!(result.status.code(), Some(status), "{stdout}");
+        let expected = if status == 0 {
+            "torchietto validate [--json]"
+        } else {
+            "a command is required"
+        };
+        assert!(stdout.contains(expected), "{stdout}");
+        assert_eq!(stdout.contains("▐▌▐▌"), logo, "{stdout}");
+        assert_eq!(stdout.contains("\x1b[36m"), color, "{stdout}");
+    }
+    Ok(())
+}
+
+#[test]
+fn terminal_reports_a_stylesheet_error_on_its_source_line() {
+    let site = Site::journal();
+    site.write("site/src/main.css", "@import './styles/card.css';");
+    site.write(
+        "site/src/styles/card.css",
+        "/* Tide chart */\n\n.hero { background: url(chart.svg) }",
+    );
+    let error = human(&site, &["validate"], 1);
+    assert_eq!(
+        error,
+        "error: missing asset 'styles/chart.svg'\n  --> site/src/styles/card.css:3\n"
+    );
+    assert_eq!(
+        site.error(&["validate"]),
+        "site/src/main.css:1: site/src/styles/card.css:3: missing asset 'styles/chart.svg'"
+    );
+    site.write(
+        "site/src/styles/card.css",
+        "/* Tide chart */\n@import './missing.css';",
+    );
+    assert_eq!(
+        human(&site, &["validate"], 1),
+        "error: missing asset 'styles/missing.css'\n  --> site/src/styles/card.css:2\n"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn terminal_diagnostics_preserve_colons_and_spaces_in_workspace_paths() -> std::io::Result<()> {
+    let site = Site::empty();
+    let directory = site.root().join("Notes: winter");
+    std::fs::create_dir(&directory)?;
+    let run = Command::new(BIN)
+        .current_dir(&directory)
+        .arg("validate")
+        .output()?;
+    assert_eq!(run.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&run.stderr);
+    let config = directory.canonicalize()?.join("site/config.toml");
+    assert!(
+        stderr.contains(&format!("\n  --> {}\n", config.display())),
+        "{stderr}"
+    );
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn terminal_commands_report_failed_stdout_writes() -> std::io::Result<()> {
+    let site = Site::empty();
+    for args in [&["--help"][..], &["--version"], &["--version", "--json"]] {
+        let run = Command::new(BIN)
+            .current_dir(site.root())
+            .args(args)
+            .stdout(std::fs::File::options().write(true).open("/dev/full")?)
+            .output()?;
+        assert_eq!(run.status.code(), Some(1), "{args:?}");
+        assert!(String::from_utf8_lossy(&run.stderr).contains("error: could not write to stdout:"));
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn terminal_commands_allow_a_closed_consumer_pipe() -> std::io::Result<()> {
+    let site = Site::empty();
+    let (reader, writer) = std::io::pipe()?;
+    drop(reader);
+    let run = Command::new(BIN)
+        .current_dir(site.root())
+        .arg("--version")
+        .stdout(writer)
+        .output()?;
+    assert!(run.status.success());
+    assert!(run.stderr.is_empty());
+    Ok(())
+}
+
+#[test]
 fn initialization_reports_an_existing_directory_at_a_file_path() {
     let site = Site::empty();
     site.write("site/config.toml/unexpected", "");

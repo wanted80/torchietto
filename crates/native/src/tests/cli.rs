@@ -9,7 +9,7 @@ fn interrupted_markdown_draft_rolls_back_the_directory()
         exclusive(root, path, data)?;
         Err("interrupted Markdown write".into())
     });
-    assert!(result.is_err_and(|error| error.contains("interrupted")));
+    assert!(result.is_err_and(|error| error.message().contains("interrupted")));
     assert!(!dir.path.join("content/pages/about").exists());
     Ok(())
 }
@@ -49,6 +49,7 @@ fn terminal_output_covers_created_skipped_and_warned_publications() {
         ("--version", object([])),
         ("preview", object([])),
         ("init", object([])),
+        ("init", object([("created", strings(["site/config.toml"]))])),
         ("new", object([("created", strings(["page.md"]))])),
         (
             "build",

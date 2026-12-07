@@ -11,7 +11,7 @@ fn bounded_reads_and_failed_writes_keep_files_consistent()
     exclusive(root, "document", b"first")?;
     assert_eq!(
         path(root, "document/nested"),
-        Err(format!("{}: expected a directory", file.display()))
+        Err(Diagnostic::at(file.display(), "expected a directory"))
     );
     assert!(exclusive(root, "document", b"second").is_err());
     assert!(read(&file, 4).is_err());
@@ -31,7 +31,7 @@ fn bounded_reads_and_failed_writes_keep_files_consistent()
     assert_eq!(read(&file, 5)?, b"first");
     assert!(scan_tree(root, 0).is_err());
     fs::create_dir_all(root.join("nested/".repeat(17)))?;
-    assert!(walk(root).is_err_and(|error| error.contains("excessive directory nesting")));
+    assert!(walk(root).is_err_and(|error| error.message().contains("excessive directory nesting")));
     Ok(())
 }
 
@@ -43,8 +43,8 @@ fn directories_reject_symlinks_and_report_lookup_errors()
     let dir = TempDir::new()?;
     let root = &dir.path;
     symlink("missing", root.join("link"))?;
-    assert!(path(root, "link").is_err_and(|error| error.contains("symbolic links")));
-    assert!(entries(root).is_err_and(|error| error.contains("regular file")));
+    assert!(path(root, "link").is_err_and(|error| error.message().contains("symbolic links")));
+    assert!(entries(root).is_err_and(|error| error.message().contains("regular file")));
     symlink("cycle", root.join("cycle"))?;
     assert!(path(&root.join("cycle"), "child").is_err());
     Ok(())
@@ -57,11 +57,13 @@ fn entries_require_utf8_names() -> std::result::Result<(), Box<dyn std::error::E
     let dir = TempDir::new()?;
     let root = &dir.path;
     let name = OsStr::from_bytes(b"bad\xff");
-    assert!(utf8_name(root, name.to_owned()).is_err_and(|error| error.contains("non-UTF-8")));
+    assert!(
+        utf8_name(root, name.to_owned()).is_err_and(|error| error.message().contains("non-UTF-8"))
+    );
     #[cfg(target_os = "linux")]
     {
         fs::write(root.join(name), b"")?;
-        assert!(entries(root).is_err_and(|error| error.contains("non-UTF-8")));
+        assert!(entries(root).is_err_and(|error| error.message().contains("non-UTF-8")));
     }
     Ok(())
 }

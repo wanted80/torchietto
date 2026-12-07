@@ -1,4 +1,4 @@
-use crate::{THEME, fingerprint, fsutil::*};
+use crate::{THEME, diagnostic::Diagnostic, fingerprint, fsutil::*};
 use std::{
     borrow::Cow,
     collections::{BTreeMap, BTreeSet},
@@ -9,6 +9,7 @@ use std::{
 use torchietto_model::{
     encoded_path,
     json::{Json, object, strings},
+    safe_file,
 };
 use torchietto_theme::{CLASS_HOOKS, Theme};
 
@@ -49,7 +50,7 @@ fn stream_bounded(
         }
         size += n as u64;
         if size > limit {
-            return Err(format!("{}: asset exceeds 25 MiB", p.display()));
+            return Err(Diagnostic::at(p.display(), "asset exceeds 25 MiB"));
         }
         hash = digest(hash, &buf[..n]);
         at(p, out.write_all(&buf[..n]))?
@@ -72,7 +73,7 @@ impl Blob {
             } => {
                 let bytes = read(path, limit)?;
                 if bytes.len() as u64 != *size || digest(FNV_OFFSET, &bytes) != *expected {
-                    return Err(format!("{} changed during validation", path.display()));
+                    return Err(format!("{} changed during validation", path.display()).into());
                 }
                 Ok(Cow::Owned(bytes))
             }
@@ -82,13 +83,13 @@ impl Blob {
         match self {
             Self::File { path, digest, size } => {
                 if stream(path, out)? != (*digest, *size) {
-                    return Err(format!("{} changed during publication", path.display()));
+                    return Err(format!("{} changed during publication", path.display()).into());
                 }
                 Ok(())
             }
             v => out
                 .write_all(&v.bytes(usize::MAX)?)
-                .map_err(|e| e.to_string()),
+                .map_err(|e| e.to_string().into()),
         }
     }
     pub(crate) fn digest(&self) -> u64 {
@@ -137,9 +138,9 @@ impl Assets {
                                 "theme.css" | "theme.js" | "favicon.svg" | "favicon.ico"
                             )
                         {
-                            return Err(format!(
-                                "{}: expected a template, entry asset, or assets/ file",
-                                dir.join(&p).display()
+                            return Err(Diagnostic::at(
+                                dir.join(&p).display(),
+                                "expected a template, entry asset, or assets/ file",
                             ));
                         }
                         origins.insert(key.clone(), source);
@@ -170,7 +171,7 @@ impl Assets {
                 sources.insert(
                     k.clone(),
                     std::str::from_utf8(&b)
-                        .map_err(|e| format!("{k}: {e}"))?
+                        .map_err(|e| Diagnostic::at(&k, e))?
                         .into(),
                 );
                 continue;
@@ -181,7 +182,7 @@ impl Assets {
                 (k.clone(), v)
             } else {
                 let b = v.bytes(4_194_304)?;
-                let s = std::str::from_utf8(&b).map_err(|e| format!("{k}: {e}"))?;
+                let s = std::str::from_utf8(&b).map_err(|e| Diagnostic::at(&k, e))?;
                 if k == "theme.js" {
                     bundled_theme_script = THEME
                         .iter()
@@ -209,7 +210,7 @@ impl Assets {
             }
         }
         let theme = Theme::compile(sources, &urls.keys().cloned().collect::<BTreeSet<_>>())
-            .map_err(|e| format!("site/theme/{e}"))?;
+            .map_err(theme_diagnostic)?;
         Ok(Self {
             theme,
             bundled_theme_script,
@@ -222,7 +223,7 @@ impl Assets {
         if let Some(k) = filter
             && !self.origins.contains_key(k)
         {
-            return Err(format!("unknown theme file '{k}'"));
+            return Err(format!("unknown theme file '{k}'").into());
         }
         let mut files = BTreeMap::new();
         for (p, origin) in &self.origins {
@@ -359,11 +360,31 @@ impl Assets {
         ]))
     }
 }
+fn theme_diagnostic(message: String) -> Diagnostic {
+    // Theme::compile returns text using validated relative paths, which cannot
+    // contain colons. Attach the source here while that constraint is known.
+    if let Some((path, tail)) = message.split_once(':')
+        && safe_file(path)
+        && path.ends_with(".html")
+    {
+        let path = format!("site/theme/{path}");
+        if let Some(detail) = tail.strip_prefix(' ') {
+            return Diagnostic::at(path, detail);
+        }
+        if let Some((line, detail)) = tail.split_once(": ")
+            && let Ok(line) = line.parse()
+        {
+            return Diagnostic::at_line(&path, line, detail);
+        }
+    }
+    format!("site/theme/{message}").into()
+}
+
 fn token(defaults: &BTreeMap<String, Json>, name: &str) -> Result<Json> {
     defaults
         .get(name)
         .cloned()
-        .ok_or_else(|| format!("missing bundled CSS token {name}"))
+        .ok_or_else(|| format!("missing bundled CSS token {name}").into())
 }
 #[cfg(test)]
 #[path = "tests/assets.rs"]

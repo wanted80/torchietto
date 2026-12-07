@@ -3,6 +3,7 @@ mod asset_build;
 mod assets;
 mod catalog;
 mod css;
+mod diagnostic;
 mod fingerprint;
 mod frontmatter;
 mod fsutil;
@@ -11,10 +12,12 @@ mod inspection;
 use inspection::{SUBJECTS, inspect};
 mod preview;
 mod publication;
+mod terminal;
 mod unicode_path;
 pub use publication::{Publication, publish, validate};
 include!(concat!(env!("OUT_DIR"), "/resources.rs"));
 use crate::fsutil::{Result, at, exclusive, path};
+use diagnostic::Diagnostic;
 use std::{
     fs,
     mem::DropGuard,
@@ -38,7 +41,7 @@ fn init(root: &Path) -> Result<Json> {
         let dst = path(root, k)?;
         if dst.exists() {
             if !dst.is_file() {
-                return Err(format!("{k}: expected regular file"));
+                return Err(Diagnostic::at(k, "expected regular file"));
             }
             skipped.push(k.into())
         } else {
@@ -115,10 +118,15 @@ fn draft(
     ]))
 }
 #[derive(Debug)]
-struct Failure(u8, String);
+struct Failure(u8, Diagnostic);
 impl From<String> for Failure {
     fn from(s: String) -> Self {
-        Self(1, s)
+        Self(1, s.into())
+    }
+}
+impl From<Diagnostic> for Failure {
+    fn from(error: Diagnostic) -> Self {
+        Self(1, error)
     }
 }
 fn usage(s: &str) -> Failure {
@@ -171,7 +179,7 @@ fn dispatch(root: &Path, args: &[String], json: bool) -> std::result::Result<Jso
             let (_, b) = THEME
                 .iter()
                 .find(|(k, _)| k == key)
-                .ok_or_else(|| Failure(1, format!("unknown bundled file '{key}'")))?;
+                .ok_or_else(|| Failure::from(format!("unknown bundled file '{key}'")))?;
             let dest = format!("site/theme/{key}");
             exclusive(root, &dest, b)?;
             Ok(object([("created", strings([dest.as_str()]))]))
@@ -192,7 +200,7 @@ fn dispatch(root: &Path, args: &[String], json: bool) -> std::result::Result<Jso
                 }
                 Ok(report)
             } else {
-                let p = validate(root)?;
+                let p = publication::validate_site(root)?;
                 Ok(object([
                     ("valid", true.into()),
                     ("counts", p.counts().clone()),
@@ -228,6 +236,7 @@ fn dispatch(root: &Path, args: &[String], json: bool) -> std::result::Result<Jso
             preview::run(root, host.unwrap_or("127.0.0.1"), port.unwrap_or(8080))?;
             Ok(object([]))
         }
+        _ if !json => Err(Failure(2, terminal::invalid_command(cmd).into())),
         _ => Err(usage(
             "use --version, init, new, inspect <subject> --json, theme export, validate, build or preview",
         )),
@@ -236,6 +245,13 @@ fn dispatch(root: &Path, args: &[String], json: bool) -> std::result::Result<Jso
 /// Run a command in the current directory and return its process exit status.
 pub fn cli(mut args: Vec<String>) -> u8 {
     let json = args.iter().any(|a| a == "--json");
+    if !json {
+        match terminal::help(&args) {
+            Ok(true) => return 0,
+            Ok(false) => {}
+            Err(error) => return report_output_error(error),
+        }
+    }
     let cmd = args.first().cloned().unwrap_or_default();
     let result = (|| {
         if json {
@@ -277,15 +293,15 @@ fn report(cmd: &str, json: bool, result: std::result::Result<Json, Failure>) -> 
             if cmd != "--version" {
                 fields.insert("command".into(), cmd.into());
             }
-            if !json {
-                print_result(cmd, &data);
+            if !json && let Err(error) = terminal::result(cmd, &data) {
+                return report_output_error(error);
             }
             fields.extend(data);
             0
         }
         Err(Failure(code, msg)) => {
             if !json {
-                eprintln!("{}", msg.escape_debug())
+                terminal::failure(cmd, code, &msg);
             }
             fields.insert(
                 "error".into(),
@@ -298,60 +314,20 @@ fn report(cmd: &str, json: bool, result: std::result::Result<Json, Failure>) -> 
                             format!("{cmd}.failed").into()
                         },
                     ),
-                    ("message", msg.into()),
+                    ("message", msg.into_message().into()),
                 ]),
             );
             code
         }
     };
-    if json {
-        println!("{}", Json::Object(fields))
+    if json && let Err(error) = terminal::write_stdout(&format!("{}\n", Json::Object(fields))) {
+        return report_output_error(error);
     }
     status
 }
-fn print_result(cmd: &str, data: &std::collections::BTreeMap<String, Json>) {
-    let paths = data
-        .get("created")
-        .and_then(|v| v.list().ok())
-        .unwrap_or_default();
-    match cmd {
-        "--version" => println!("Torchietto {}", env!("CARGO_PKG_VERSION")),
-        "build" | "validate" => {
-            let summary = data
-                .get("counts")
-                .and_then(|v| v.fields().ok())
-                .into_iter()
-                .flatten()
-                .map(|(key, n)| {
-                    let label = if n == &Json::from(1usize) {
-                        key.trim_end_matches('s')
-                    } else {
-                        key
-                    };
-                    format!("{n} {label}")
-                })
-                .collect::<Vec<_>>()
-                .join(", ");
-            if cmd == "build" {
-                println!("Built public/ ({summary}).");
-                if let Some(warning) = data.get("warning").and_then(|v| v.text().ok()) {
-                    eprintln!("{}", warning.escape_debug());
-                }
-            } else {
-                println!("Valid site ({summary}).")
-            }
-        }
-        "init" if paths.is_empty() => println!("Workspace already initialized."),
-        "init" | "new" | "theme" => {
-            for name in paths.iter().filter_map(|p| p.text().ok()) {
-                println!("Created {name}")
-            }
-            if cmd == "new" {
-                println!("Complete the Markdown file before validating.")
-            }
-        }
-        _ => {}
-    }
+fn report_output_error(error: std::io::Error) -> u8 {
+    terminal::failure("", 1, &terminal::output_error(error));
+    1
 }
 #[cfg(test)]
 #[path = "tests/cli.rs"]

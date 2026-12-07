@@ -1,7 +1,7 @@
 mod http;
 mod snapshot;
 
-use crate::{fsutil::*, validate};
+use crate::{fsutil::*, publication::validate_site, terminal};
 use snapshot::Snapshot;
 use std::{
     hash::{DefaultHasher, Hash, Hasher},
@@ -121,14 +121,14 @@ impl Watcher {
             Ok(site) => {
                 state.site = Arc::new(site);
                 state.error = None;
-                println!("Preview rebuilt.");
+                terminal::preview_rebuilt();
             }
             Err(error) => {
-                if state.error.as_ref() == Some(&error) {
+                if state.error.as_deref() == Some(error.message()) {
                     return;
                 }
-                eprintln!("{error}");
-                state.error = Some(error);
+                terminal::preview_failed(&error);
+                state.error = Some(error.into_message());
             }
         }
         state.revision += 1;
@@ -142,7 +142,7 @@ fn spawn(name: &str, task: impl FnOnce() + Send + 'static) -> Result<()> {
 fn spawn_result<T>(name: &str, result: io::Result<T>) -> Result<()> {
     result
         .map(|_| ())
-        .map_err(|e| format!("starting {name}: {e}"))
+        .map_err(|e| format!("starting {name}: {e}").into())
 }
 struct Connection(Arc<Preview>);
 impl Drop for Connection {
@@ -163,7 +163,7 @@ fn accept_connections(
         }
         preview.connections.fetch_add(1, Ordering::Relaxed);
         if let Err(error) = start(stream, Connection(Arc::clone(preview))) {
-            eprintln!("{error}");
+            terminal::preview_warning(&error);
         }
     }
     Ok(())
@@ -179,12 +179,13 @@ pub(crate) fn run(root: &Path, host: &str, port: u16) -> Result<()> {
     let listener = TcpListener::bind((host, port)).map_err(|e| format!("{host}:{port}: {e}"))?;
     let root = at(root, root.canonicalize())?;
     let initial = stamp(&root)?;
-    let site = Snapshot::freeze(validate(&root)?)?;
-    println!(
-        "Preview at http://{}{}/",
+    let site = Snapshot::freeze(validate_site(&root)?)?;
+    terminal::preview_started(&format!(
+        "http://{}{}/",
         listener.local_addr().map_err(io_message)?,
         site.base
-    );
+    ))
+    .map_err(terminal::output_error)?;
     let preview = Arc::new(Preview {
         state: Mutex::new(State {
             site: Arc::new(site),
@@ -217,7 +218,7 @@ fn start_watcher(root: std::path::PathBuf, initial: u64, worker: Arc<Preview>) -
                     .observed
                     .as_ref()
                     .map_err(Clone::clone)
-                    .and_then(|_| validate(&root))
+                    .and_then(|_| validate_site(&root))
                     .and_then(Snapshot::freeze);
                 watcher.complete(&worker, stamp(&root), next);
             }
