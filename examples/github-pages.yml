@@ -14,7 +14,7 @@ jobs:
           persist-credentials: false
       - name: Install Torchietto from crates.io
         env:
-          TORCHIETTO_VERSION: "1.1.1" # x-release-please-version
+          TORCHIETTO_VERSION: "1.2.0" # x-release-please-version
         run: |
           rustup toolchain install stable --profile minimal --no-self-update
           cargo +stable install --locked --registry crates-io "torchietto@$TORCHIETTO_VERSION"
