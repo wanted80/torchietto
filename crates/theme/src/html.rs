@@ -1,4 +1,5 @@
-use alloc::{borrow::Cow, format, string::String};
+use alloc::{borrow::Cow, collections::BTreeMap, format, string::String, vec::Vec};
+use core::fmt::Write;
 use extended_model::{Alignment, Block, Document, Inline, List, Table};
 use torchietto_model::markdown::{self as model, extended as extended_model};
 
@@ -103,10 +104,52 @@ pub fn extended_markdown(
     route: &str,
     heading_offset: u8,
 ) -> TrustedHtml {
+    render_markdown(doc, base, route, heading_offset, None)
+}
+
+/// A labeled section in a rendered document, in reading order.
+pub struct Heading {
+    /// Fragment identifier on the corresponding heading element.
+    pub id: String,
+    /// Plain text suitable for a navigation link.
+    pub label: String,
+    /// Markdown heading level, before the presentation offset.
+    pub level: u8,
+}
+
+/// Render Markdown with text-derived heading IDs and collect their navigation labels.
+/// Supply a distinct prefix for each item that can appear in the same archive.
+pub fn indexed_markdown(
+    doc: &Document,
+    base: &str,
+    route: &str,
+    heading_offset: u8,
+    prefix: &str,
+) -> (TrustedHtml, Vec<Heading>) {
+    let mut headings = Vec::new();
+    let html = render_markdown(
+        doc,
+        base,
+        route,
+        heading_offset,
+        Some((prefix, &mut headings)),
+    );
+    (html, headings)
+}
+
+fn render_markdown(
+    doc: &Document,
+    base: &str,
+    route: &str,
+    heading_offset: u8,
+    index: Option<(&str, &mut Vec<Heading>)>,
+) -> TrustedHtml {
     let mut renderer = MarkdownRenderer {
         base,
         route,
         heading_offset,
+        index,
+        heading_counts: BTreeMap::new(),
         out: String::new(),
     };
     renderer.blocks(&doc.blocks);
@@ -123,10 +166,31 @@ fn document_url<'a>(target: &'a str, base: &str, route: &str) -> Cow<'a, str> {
     }
 }
 
+fn heading_id(prefix: &str, label: &str, counts: &mut BTreeMap<String, usize>) -> String {
+    let slug = torchietto_model::tag_slug(label).unwrap_or_else(|_| {
+        // Preserve distinct symbol-only labels, including emoji.
+        let mut symbols = String::new();
+        for symbol in label.chars() {
+            let _ = write!(symbols, "_{:x}", u32::from(symbol));
+        }
+        symbols
+    });
+    // Double hyphens separate the item, heading text and optional occurrence number.
+    let mut id = format!("{prefix}--{slug}");
+    let count = counts.entry(slug).or_default();
+    *count += 1;
+    if *count > 1 {
+        let _ = write!(id, "--{count}");
+    }
+    id
+}
+
 struct MarkdownRenderer<'a> {
     base: &'a str,
     route: &'a str,
     heading_offset: u8,
+    index: Option<(&'a str, &'a mut Vec<Heading>)>,
+    heading_counts: BTreeMap<String, usize>,
     out: String,
 }
 
@@ -215,10 +279,24 @@ impl MarkdownRenderer<'_> {
                 }
             }
             Block::Heading(level, text) => {
-                self.inline_element(
-                    &format!("h{}", level.saturating_add(self.heading_offset)),
-                    text,
-                );
+                let tag = format!("h{}", level.saturating_add(self.heading_offset));
+                if let Some((prefix, headings)) = &mut self.index {
+                    let label = extended_model::plain_text(text);
+                    if !label.is_empty() {
+                        let id = heading_id(prefix, &label, &mut self.heading_counts);
+                        self.out
+                            .push_str(&format!("<{tag} id=\"{}\" tabindex=\"-1\">", escape(&id)));
+                        headings.push(Heading {
+                            id,
+                            label,
+                            level: *level,
+                        });
+                        self.inlines(text);
+                        self.out.push_str(&format!("</{tag}>"));
+                        return;
+                    }
+                }
+                self.inline_element(&tag, text);
             }
             Block::Quote(children) => {
                 self.out.push_str("<blockquote>\n");

@@ -15,7 +15,7 @@ use torchietto_model::{
     json::{Json, object},
     normalized_path, safe_file,
 };
-use torchietto_theme::{Head, Value, extended_markdown, record};
+use torchietto_theme::{Head, Value, extended_markdown, indexed_markdown, record};
 
 /// A checked snapshot. Only `validate` constructs publications.
 /// ```compile_fail
@@ -85,8 +85,45 @@ fn date_label(date: &str) -> String {
         .unwrap_or("");
     format!("{month} {}, {year}", day.trim_start_matches('0'))
 }
-fn item_view(i: &Item, base: &str, offset: u8, counts: &BTreeMap<&str, usize>) -> Value {
+enum ItemLayout<'a> {
+    Detail(Option<&'a str>),
+    Featured,
+}
+
+fn item_view(
+    i: &Item,
+    base: &str,
+    counts: &BTreeMap<&str, usize>,
+    layout: ItemLayout<'_>,
+) -> Value {
     let url = format!("{base}{}", i.route.as_str());
+    let (document, headings, heading_menu) = match layout {
+        ItemLayout::Detail(menu) => {
+            let kind = if i.date.is_empty() { "page" } else { "article" };
+            let prefix = format!("{kind}-{}", i.slug.as_str());
+            let (document, headings) = indexed_markdown(&i.doc, base, i.route.as_str(), 1, &prefix);
+            (
+                document,
+                if menu.is_some() { headings } else { Vec::new() },
+                menu,
+            )
+        }
+        ItemLayout::Featured => (
+            extended_markdown(&i.doc, base, i.route.as_str(), 2),
+            Vec::new(),
+            None,
+        ),
+    };
+    let headings = headings
+        .into_iter()
+        .map(|h| {
+            record([
+                ("id", h.id.into()),
+                ("label", h.label.into()),
+                ("level", usize::from(h.level).into()),
+            ])
+        })
+        .collect::<Vec<_>>();
     let cover = i
         .cover
         .as_ref()
@@ -113,10 +150,9 @@ fn item_view(i: &Item, base: &str, offset: u8, counts: &BTreeMap<&str, usize>) -
         ("url", url.into()),
         ("cover", cover),
         ("tags", tags.into()),
-        (
-            "document",
-            extended_markdown(&i.doc, base, i.route.as_str(), offset).into(),
-        ),
+        ("document", document.into()),
+        ("headings", headings.into()),
+        ("heading_menu_side", heading_menu.unwrap_or_default().into()),
     ])
 }
 struct Page<'a> {
@@ -283,7 +319,14 @@ pub(crate) fn validate_site(root: &Path) -> Result<Publication> {
         ("assets", asset_count.into()),
     ]);
     let counts_by_tag = catalog.tags.iter().map(|(s, n)| (s.slug(), *n)).collect();
-    let view = |i: &Item| item_view(i, &config.base, 1, &counts_by_tag);
+    let view = |i: &Item| {
+        item_view(
+            i,
+            &config.base,
+            &counts_by_tag,
+            ItemLayout::Detail(config.heading_menu),
+        )
+    };
     let articles = catalog.articles.iter().map(view).collect::<Vec<_>>();
     let pages = catalog.pages.iter().map(view).collect::<Vec<_>>();
     let tags = catalog
@@ -321,7 +364,7 @@ pub(crate) fn validate_site(root: &Path) -> Result<Publication> {
         featured: catalog
             .articles
             .first()
-            .map(|i| item_view(i, &config.base, 2, &counts_by_tag))
+            .map(|i| item_view(i, &config.base, &counts_by_tag, ItemLayout::Featured))
             .unwrap_or_default(),
         home_grid_class: if archive.is_empty() && home_tag_count == 0 {
             "home-grid home-grid-empty"

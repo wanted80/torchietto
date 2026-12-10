@@ -4,6 +4,7 @@ author = "Torchietto"
 description = "Your writing, your repository, your static website. Learn to publish with Torchietto."
 url = "https://wanted80.github.io/torchietto"
 language = "en"
+heading_menu = "right"
 
 [home]
 articles = 10

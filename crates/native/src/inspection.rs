@@ -120,6 +120,13 @@ fn config() -> Result<Json> {
                     field("integer", "Positive number of homepage tags."),
                 ),
                 (
+                    "heading_menu",
+                    field(
+                        "string",
+                        "Page and article heading navigation: off (default), left or right. The side applies on wide screens.",
+                    ),
+                ),
+                (
                     "profiles",
                     field(
                         "list<object>",

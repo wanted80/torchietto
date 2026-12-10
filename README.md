@@ -59,6 +59,8 @@ The night tide left a ribbon of eelgrass across the steps.
 
 The leading `#` heading supplies the title. The first top-level paragraph with text supplies the description, shortened to 320 characters when necessary. Torchietto uses the first paragraph with text in a quote or list if the body has no top-level paragraph with text. Explicit `title` and `description` strings override these defaults. With an explicit title, Markdown headings belong to the body. An article defaults to its directory date and an empty tag list. For a cover, add one `cover.jpg`, `cover.png`, or `cover.webp`, set `cover = true`, and optionally add `alt`. Keep other attachments beside the source and link to them with relative Markdown links.
 
+To show an “On this page” menu on pages and articles with body headings, set `heading_menu = "right"` or `"left"` at the top level of `site/config.toml`, before `[home]`. On wide desktops the menu sits in the chosen margin, about 40% down the screen, and stays visible while you scroll through the article. The highlighted line leads to the section you are reading. The menu hides on touch-first devices and whenever the margin is too narrow. Set `heading_menu = "off"` or omit it to disable the menu. Section links use the heading text and keep working when you disable the menu or insert an unrelated heading.
+
 Embed an image with `![Chart of the harbor](images/harbor.svg)`. Use empty brackets for a decorative image and percent-encode spaces in filenames as `%20`. Add an optional title with `![Chart of the harbor](images/harbor.svg "Harbor tides")`. Validation checks local image paths.
 
 The default content security policy allows local images. To load external images, add each HTTPS origin once under `[csp]` in `site/config.toml`.

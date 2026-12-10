@@ -150,7 +150,8 @@ pub enum Inline {
     },
 }
 
-fn plain_text(nodes: &[Inline]) -> String {
+/// Extract inline text, including image descriptions, and collapse whitespace.
+pub fn plain_text(nodes: &[Inline]) -> String {
     fn append(nodes: &[Inline], out: &mut String) {
         for node in nodes {
             match node {

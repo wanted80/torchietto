@@ -4,6 +4,7 @@ author = "Your Name"
 description = "A personal collection of articles."
 url = "https://example.com"
 language = "en"
+heading_menu = "off"
 
 [home]
 articles = 10

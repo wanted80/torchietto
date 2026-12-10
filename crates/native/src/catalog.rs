@@ -20,6 +20,7 @@ pub(crate) const CONFIG_KEYS: &[&str] = &[
     "home",
     "profiles",
     "csp",
+    "heading_menu",
 ];
 pub(crate) const ARTICLE_KEYS: &[&str] = &[
     "title",
@@ -41,6 +42,7 @@ pub(crate) struct Config {
     pub(crate) base: String,
     pub(crate) csp: Option<String>,
     pub(crate) profiles: Value,
+    pub(crate) heading_menu: Option<&'static str>,
     pub(crate) home_articles: usize,
     pub(crate) home_tags: usize,
 }
@@ -107,6 +109,22 @@ impl Config {
         }
         let (home_articles, home_tags) =
             Self::home(v).map_err(|e| lines.error("home", e.into_message()))?;
+        let heading_menu = match v.get("heading_menu").map(|v| v.get_ref()) {
+            None => None,
+            Some(value) => match value.as_str() {
+                Some("off") => None,
+                Some("left") => Some("left"),
+                Some("right") => Some("right"),
+                _ => {
+                    return Err(lines
+                        .error(
+                            "heading_menu",
+                            "expected 'off', 'left' or 'right' for 'heading_menu'".into(),
+                        )
+                        .into());
+                }
+            },
+        };
         let profiles = Self::profiles(v).map_err(|e| lines.error("profiles", e.into_message()))?;
         let csp = Self::policy(v).map_err(|e| lines.error("csp", e.into_message()))?;
         let site = record([
@@ -127,6 +145,7 @@ impl Config {
             base,
             csp,
             profiles: profiles.into(),
+            heading_menu,
             home_articles,
             home_tags,
         })

@@ -19,6 +19,12 @@ fn config_validates_profiles_site_language_and_policy() {
     site.write(cfg, &original);
     let many = format!("[{}]", ["'entry'"; 33].join(", "));
     for (field, value, message) in [
+        (
+            "heading_menu",
+            "'top'",
+            "line 1: expected 'off', 'left' or 'right'",
+        ),
+        ("heading_menu", "true", "expected 'off', 'left' or 'right'"),
         ("language", "'en-x'", "invalid language tag"),
         ("articles", "0", "must be positive"),
         ("profiles", many.as_str(), "too many profile links"),
@@ -271,7 +277,7 @@ fn front_matter_reports_malformed_fields_and_preserves_the_publication() {
     let before = snapshot(&public);
     let html = site.read("public/articles/coast/index.html");
     assert_eq!(html.matches(">Coastal notes</h1>").count(), 1);
-    assert!(html.contains("<h2>Next</h2>"));
+    assert!(html.contains("<h2 id=\"article-coast--next\" tabindex=\"-1\">Next</h2>"));
     assert!(html.contains("Field notes from the port, with code and crossed text."));
     for (header, expected) in [
         ("extra = 5", "line 2: unknown field"),

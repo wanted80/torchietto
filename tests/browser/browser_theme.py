@@ -40,6 +40,33 @@ def luminance(components):
 
 
 class Theme(BrowserCase):
+    def test_heading_menu_branch_weights_follow_the_current_entry(self):
+        for theme in SCHEMES:
+            with self.subTest(theme=theme), self.open_site("right", route="about/", theme=theme) as page:
+                menu = page.get_by_role("navigation", name="On this page")
+                background, _ = channels(computed(page, "html", "background-color"))
+
+                def branch(label):
+                    return menu.get_by_role("link", name=label).evaluate("""link => {
+                        const style = getComputedStyle(link.parentElement, "::after");
+                        return [style.borderBlockEndWidth, style.borderBlockEndColor];
+                    }""")
+
+                neutral_width, neutral_color = branch("Summary")
+                self.assertEqual(neutral_width, "1px")
+                for earlier, selected, upcoming in (("North pier", "South pier", "Harbour entrance"),
+                                                     ("Observations", "North pier", "South pier")):
+                    link = menu.get_by_role("link", name=selected)
+                    link.click()
+                    expect(link).to_have_attribute("aria-current", "location")
+                    accent = link.evaluate("a => getComputedStyle(a).color")
+                    self.assertEqual(branch(selected), ["2px", accent])
+                    self.assertEqual(branch(upcoming), ["1px", neutral_color])
+                    width, color = branch(earlier)
+                    self.assertEqual(width, "2px")
+                    for actual, ink, bg in zip(channels(color)[0], channels(accent)[0], background, strict=True):
+                        self.assertAlmostEqual(actual, 0.6 * ink + 0.4 * bg, delta=1 / 255)
+
     def assert_fill(self, page, selector, hex_value, alpha):
         color = computed(page, selector, "background-color")
         self.assertTrue(color.startswith("color(srgb "), f"{selector}: {color}")
