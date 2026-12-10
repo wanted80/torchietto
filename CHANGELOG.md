@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.3.0](https://github.com/wanted80/torchietto/compare/v1.2.0...v1.3.0) (2026-12-10)
+
+
+### Features
+
+* add configurable heading navigation for pages and articles ([#10](https://github.com/wanted80/torchietto/issues/10)) ([3a198fa](https://github.com/wanted80/torchietto/commit/3a198fabc6cf6b8770c30216f38f76a70104908b))
+
 ## [1.2.0](https://github.com/wanted80/torchietto/compare/v1.1.1...v1.2.0) (2026-12-07)
 
 

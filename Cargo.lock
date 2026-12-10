@@ -92,7 +92,7 @@ dependencies = [
 
 [[package]]
 name = "torchietto"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "torchietto-model",
  "torchietto-native",
@@ -100,11 +100,11 @@ dependencies = [
 
 [[package]]
 name = "torchietto-model"
-version = "1.2.0"
+version = "1.3.0"
 
 [[package]]
 name = "torchietto-native"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "toml",
  "torchietto-model",
@@ -113,7 +113,7 @@ dependencies = [
 
 [[package]]
 name = "torchietto-theme"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "torchietto-model",
 ]

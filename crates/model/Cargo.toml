@@ -1,6 +1,6 @@
 [package]
 name = "torchietto-model"
-version = "1.2.0"
+version = "1.3.0"
 readme.workspace = true
 edition.workspace = true
 rust-version.workspace = true
