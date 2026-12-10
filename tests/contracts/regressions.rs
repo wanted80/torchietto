@@ -2,6 +2,52 @@ use super::support::*;
 use std::fs;
 
 #[test]
+fn heading_menu_links_to_body_headings_on_detail_pages() {
+    let site = Site::journal();
+    let source = format!("{ARTICLE}/article.md");
+    let body = "# Marée & **tide**\n\n## [North](/about/)\n\n> ### Marée & *tide*\n\n# Marée & tide 2\n\n# 🌊\n\n# ![](cover.webp)";
+    let sections = [
+        ("marée-tide", "Marée &amp; tide"),
+        ("north", "North"),
+        ("marée-tide--2", "Marée &amp; tide"),
+        ("marée-tide-2", "Marée &amp; tide 2"),
+        ("_1f30a", "🌊"),
+    ];
+    let article = "public/articles/tide-tables/index.html";
+    let menu = "class=\"heading-menu\"";
+    for (side, intro) in [("right", ""), ("left", "# New introduction\n\n")] {
+        site.write_body(&source, &format!("{intro}{body}"));
+        site.set_toml("site/config.toml", "heading_menu", &format!("'{side}'"));
+        site.cli(&["build"]);
+        let html = site.read(article);
+        assert!(html.contains(&format!("data-side=\"{side}\"")));
+        for (slug, label) in sections {
+            let id = format!("article-tide-tables--{slug}");
+            assert!(html.contains(&format!("href=\"#{id}\">{label}</a>")));
+            assert_eq!(html.matches(&format!("id=\"{id}\"")).count(), 1);
+        }
+        assert_eq!(
+            html.matches("href=\"#article-tide-tables--").count(),
+            sections.len() + usize::from(!intro.is_empty())
+        );
+        for page in [
+            "public/about/index.html",
+            "public/index.html",
+            "public/articles/index.html",
+        ] {
+            assert!(!site.read(page).contains(menu), "{page}");
+        }
+    }
+    site.set_toml("site/config.toml", "heading_menu", "'off'");
+    site.cli(&["build"]);
+    let html = site.read(article);
+    assert!(!html.contains(menu));
+    for (slug, _) in sections {
+        assert!(html.contains(&format!("id=\"article-tide-tables--{slug}\"")));
+    }
+}
+
+#[test]
 fn rejects_case_aliases_of_required_sources_before_publication() {
     let site = Site::journal();
     site.cli(&["build"]);
@@ -295,8 +341,8 @@ fn nested_markdown_headings_share_the_outline_and_implicit_title_offset() {
     );
     site.cli(&["build"]);
     let html = site.read("public/articles/tide-tables/index.html");
-    assert!(html.contains("<blockquote>\n<h2>Quoted heading</h2>"));
-    assert!(html.contains("<li><h3>Listed heading</h3></li>"));
+    assert!(html.contains("<blockquote>\n<h2 id=\"article-tide-tables--quoted-heading\" tabindex=\"-1\">Quoted heading</h2>"));
+    assert!(html.contains("<li><h3 id=\"article-tide-tables--listed-heading\" tabindex=\"-1\">Listed heading</h3></li>"));
 }
 
 #[test]

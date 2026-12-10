@@ -663,6 +663,158 @@
     margin-block-start: var(--space-2);
   }
 
+  .heading-menu-gutter,
+  .heading-menu {
+    display: none;
+  }
+
+  .prose :is(h2, h3, h4)[id] {
+    scroll-margin-block-start: 7rem;
+  }
+
+  @media screen and (min-width: 74rem) and (pointer: fine) {
+    :is(.content-article, .content-page):has(> .heading-menu-gutter) {
+      display: grid;
+      grid-template: auto auto auto / minmax(0, 1fr);
+    }
+
+    .content-header:has(+ .heading-menu-gutter) {
+      grid-area: 1 / 1;
+    }
+
+    .heading-menu-gutter ~ .article-figure {
+      grid-area: 2 / 1;
+    }
+
+    .heading-menu-gutter ~ .prose {
+      grid-area: 3 / 1;
+    }
+
+    .heading-menu-gutter {
+      --gutter: max(0px, calc((100vw - 100%) / 2 - 1rem));
+      --menu-gap: calc(var(--space-4) + var(--space-5));
+      --menu-top: 40dvh;
+
+      container: heading-gutter / inline-size;
+      display: block;
+      grid-area: 1 / 1 / -1;
+      position: sticky;
+      inset-block-start: var(--menu-top);
+      align-self: start;
+      justify-self: right;
+      translate: 100% 0;
+      inline-size: min(var(--gutter), calc(15rem + var(--menu-gap)));
+      padding-left: min(var(--menu-gap), var(--gutter));
+    }
+
+    .heading-menu-gutter[data-side="left"] {
+      justify-self: left;
+      translate: -100% 0;
+      padding-left: 0;
+      padding-right: min(var(--menu-gap), var(--gutter));
+    }
+
+    @container heading-gutter (min-width: 10rem) {
+      .heading-menu {
+        display: block;
+      }
+    }
+
+    .heading-menu {
+      max-block-size: calc(100dvh - var(--menu-top) - 1rem);
+      overflow-y: auto;
+      scrollbar-width: thin;
+      font: 0.9375rem/1.45 var(--font-interface);
+    }
+
+    .heading-menu ul {
+      margin-block-start: var(--space-2);
+      padding: 0;
+      list-style: none;
+    }
+
+    .heading-menu li {
+      --rail-start: 0.25rem;
+      --branch-width: 0.7rem;
+      --branch-height: calc(var(--space-1) + 0.725em);
+      --line-color: color-mix(in srgb, var(--color-muted) 55%, var(--color-background));
+
+      position: relative;
+      padding-inline-start: calc(var(--rail-start) + var(--branch-width) + var(--space-1));
+    }
+
+    .heading-menu li[data-level="2"] {
+      --branch-width: 1.25rem;
+    }
+
+    .heading-menu li[data-level="3"] {
+      --branch-width: 1.8rem;
+    }
+
+    .heading-menu li:not(:last-child)::before,
+    .heading-menu li::after {
+      content: "";
+      position: absolute;
+      inset-inline-start: var(--rail-start);
+      inset-block-start: 0;
+      border-inline-start: 1px solid var(--line-color);
+      pointer-events: none;
+    }
+
+    .heading-menu li:not(:last-child)::before {
+      inset-block-end: 0;
+      z-index: 1;
+    }
+
+    .heading-menu li::after {
+      inline-size: var(--branch-width);
+      block-size: var(--branch-height);
+      border-block-end: 1px solid var(--line-color);
+      border-end-start-radius: 0.5rem;
+    }
+
+    .heading-menu a {
+      display: block;
+      inline-size: fit-content;
+      max-inline-size: 100%;
+      padding: var(--space-1) var(--space-2);
+      padding-inline-start: var(--space-1);
+      border-radius: 0.35rem;
+      color: var(--color-text);
+      text-decoration: none;
+      overflow-wrap: anywhere;
+    }
+
+    .heading-menu li:has(~ li > a[aria-current="location"])::after {
+      --line-color: color-mix(in srgb, var(--color-accent) 60%, var(--color-background));
+
+      border-width: 2px;
+    }
+
+    .heading-menu li:has(~ li > a[aria-current="location"])::before,
+    .heading-menu li:has(> a[aria-current="location"])::after {
+      border-inline-start: 2px solid var(--color-accent);
+    }
+
+    .heading-menu li:has(> a[aria-current="location"])::after {
+      z-index: 2;
+      border-block-end: 2px solid var(--color-accent);
+    }
+
+    .heading-menu a[aria-current="location"] {
+      background: color-mix(in srgb, var(--color-accent) 9%, var(--color-background));
+      color: var(--color-accent);
+      font-weight: 650;
+    }
+
+    .heading-menu a:is(:hover, :focus-visible) {
+      background: var(--color-interactive);
+      color: var(--color-accent);
+      text-decoration: underline;
+      outline-offset: -2px;
+    }
+  }
+
   .article-list,
   .page-list {
     display: grid;
@@ -1235,6 +1387,7 @@
     --color-on-accent: #fff;
   }
 
+  .heading-menu,
   .navigation-dialog,
   .menu-toggle,
   .theme-toggle,

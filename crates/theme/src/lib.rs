@@ -9,7 +9,7 @@ use alloc::{
     string::{String, ToString},
     vec::Vec,
 };
-pub use html::{TrustedHtml, escape, extended_markdown, markdown};
+pub use html::{Heading, TrustedHtml, escape, extended_markdown, indexed_markdown, markdown};
 use torchietto_model::{
     json::{Json, strings},
     safe_file,
@@ -124,10 +124,16 @@ const ITEM: &[(&str, &str)] = &[
     ("tags", "tag[]"),
     ("cover", "cover"),
     ("document", "html"),
+    ("headings", "heading[]"),
+    ("heading_menu_side", "text"),
 ];
 const SCOPES: &[(&str, &[(&str, &str)])] = &[
     ("root", ROOT),
     ("item", ITEM),
+    (
+        "heading",
+        &[("id", "text"), ("level", "number"), ("label", "text")],
+    ),
     (
         "site",
         &[
@@ -181,6 +187,7 @@ pub const CLASS_HOOKS: &[&str] = &[
     ".article-list",
     ".article-figure",
     ".content-header",
+    ".heading-menu",
     ".prose",
     ".tag-list",
     ".site-footer",

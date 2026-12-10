@@ -52,6 +52,8 @@ class StaticHost(SimpleHTTPRequestHandler):
     def do_GET(self):
         if self.headers.get("X-Test-Slow-CSS") and self.path.endswith(".css"):
             sleep(0.2)
+        if self.headers.get("X-Test-Slow-Cover") and self.path.endswith("/cover.webp"):
+            sleep(0.4)
         super().do_GET()
 
     def log_message(self, *_):
@@ -76,6 +78,24 @@ def build_site(binary, workspace, variant):
     css = FIXTURES / "browser" / f"{variant}.css"
     if css.exists():
         shutil.copyfile(css, site / "site.css")
+    if variant in ("left", "right", "wide-shell"):
+        side = "left" if variant == "left" else "right"
+        path = site / "config.toml"
+        path.write_text(f'heading_menu = "{side}"\n' + path.read_text(encoding="utf-8"), encoding="utf-8")
+        for markdown in (workspace / "content").rglob("*.md"):
+            with markdown.open("a", encoding="utf-8") as file:
+                file.write("\n\n# Observations\n\n" + "First readings.\n\n" * 12)
+                file.write("## North pier\n\n" + "More readings.\n\n" * 40)
+                file.write("## South pier\n\nEvening readings.\n\n")
+                file.write("## Harbour entrance\n\nEvening tide.\n\n")
+                file.write("## Summary\n\nEnd of the report.\n")
+    if variant == "right":
+        soundings = workspace / "content/pages/soundings/page.md"
+        soundings.parent.mkdir()
+        soundings.write_text("# Soundings\n\nReadings by station.\n\n" + "".join(
+            f"## Marée {station}\n\n" + "Water level at the station.\n\n" * 10
+            for station in range(1, 21)
+        ), encoding="utf-8")
     if variant == "long-wordmark":
         path = site / "config.toml"
         config = path.read_text(encoding="utf-8").replace(
@@ -109,7 +129,7 @@ def build_site(binary, workspace, variant):
 def publications(binary):
     with TemporaryDirectory() as tmp, ExitStack() as cleanup:
         sites = {}
-        variants = ["default", "assets", "long-wordmark", *(p.stem for p in sorted((FIXTURES / "browser").glob("*.css")))]
+        variants = ["default", "left", "right", "assets", "long-wordmark", *(p.stem for p in sorted((FIXTURES / "browser").glob("*.css")))]
         for variant in variants:
             root = Path(tmp) / variant
             workspace = root / "source"

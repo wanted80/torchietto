@@ -1,0 +1,13 @@
+{{! scope item}}
+{{#if headings}}
+  <div class="heading-menu-gutter" data-side="{{heading_menu_side}}">
+    <nav class="heading-menu" aria-labelledby="heading-menu-label">
+      <p id="heading-menu-label" class="eyebrow">On this page</p>
+      <ul>
+        {{#each headings}}
+          <li data-level="{{level}}"><a href="#{{id}}">{{label}}</a></li>
+        {{/each}}
+      </ul>
+    </nav>
+  </div>
+{{/if}}

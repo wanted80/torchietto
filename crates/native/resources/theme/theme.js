@@ -41,6 +41,142 @@
     sync();
   };
 
+  const initializeHeadingMenu = () => {
+    const menu = document.querySelector(".heading-menu");
+    if (!menu) {
+      return;
+    }
+    const sections = Array.from(menu.querySelectorAll('a[href^="#"]'), (link) => ({
+      link,
+      heading: document.getElementById(link.getAttribute("href").slice(1)),
+    })).filter(({ heading }) => heading);
+    if (!sections.length) {
+      return;
+    }
+
+    const linkedSection = () => {
+      const { hash } = window.location;
+      return hash ? sections.find(({ link, heading }) => link.hash === hash || heading.matches(":target")) : null;
+    };
+    let current = null;
+    let fragment = linkedSection();
+    let fragmentScroll = null;
+    const navigationType = performance.getEntriesByType("navigation")[0]?.type;
+    let restoring = document.readyState !== "complete" &&
+      (fragment != null || navigationType === "reload" || navigationType === "back_forward");
+    let frame = 0;
+    let panelResized = false;
+    const sync = () => {
+      frame = 0;
+      if (!menu.clientWidth) {
+        return;
+      }
+
+      const scroll = window.scrollY;
+      // On reload, zero can be a temporary position before the browser restores the page.
+      if (restoring && !fragment && scroll === 0) {
+        return;
+      }
+      const viewport = root.clientHeight;
+      const travel = root.scrollHeight - viewport;
+      if (fragment && scroll !== fragmentScroll) {
+        // Layout can move the page while the browser keeps the fragment at its anchor.
+        const margin = parseFloat(getComputedStyle(fragment.heading).scrollMarginBlockStart);
+        const target = scroll + fragment.heading.getBoundingClientRect().top - margin;
+        const landing = Math.min(travel, Math.max(0, target));
+        if (Math.abs(scroll - landing) <= 1) {
+          fragmentScroll = scroll;
+        } else if (restoring) {
+          return;
+        } else {
+          fragment = null;
+        }
+      }
+      restoring = false;
+
+      const remaining = Math.max(0, travel - scroll);
+      const margin = parseFloat(getComputedStyle(sections[0].heading).scrollMarginBlockStart);
+      // Lower the reading line over the final screenful so even short sections can cross it.
+      const progress = travel > 0 ? Math.max(0, 1 - remaining / Math.min(travel, viewport)) : 0;
+      const readingLine = margin + progress * (viewport - margin) + 1;
+      let start = 0;
+      let end = sections.length;
+      while (start < end) {
+        const middle = Math.floor((start + end) / 2);
+        if (sections[middle].heading.getBoundingClientRect().top <= readingLine) {
+          start = middle + 1;
+        } else {
+          end = middle;
+        }
+      }
+
+      let section = sections[start - 1];
+      if (!section && sections[0].heading.getBoundingClientRect().top < root.clientHeight) {
+        section = sections[0];
+      }
+      const next = (fragment ?? section)?.link ?? null;
+      if (next !== current) {
+        current?.removeAttribute("aria-current");
+        current = next;
+        current?.setAttribute("aria-current", "location");
+      } else if (!panelResized) {
+        return;
+      }
+      panelResized = false;
+
+      // Keep the marker visible in a long outline without moving the article or keyboard focus.
+      if (current && menu.scrollHeight > menu.clientHeight && !menu.matches(":focus-within")) {
+        const row = current.getBoundingClientRect();
+        const panel = menu.getBoundingClientRect();
+        if (row.top < panel.top || row.height > panel.height) {
+          menu.scrollTop += Math.floor(row.top - panel.top);
+        } else if (row.bottom > panel.bottom) {
+          menu.scrollTop += Math.ceil(row.bottom - panel.bottom);
+        }
+      }
+    };
+    const schedule = () => {
+      if (!frame) {
+        frame = window.requestAnimationFrame(sync);
+      }
+    };
+    const followFragment = () => {
+      restoring = false;
+      const section = linkedSection();
+      const top = section?.heading.getBoundingClientRect().top;
+      fragment = top >= 0 && top < root.clientHeight ? section : null;
+      fragmentScroll = window.scrollY;
+      schedule();
+    };
+    const layout = new ResizeObserver((entries) => {
+      if (menu.clientWidth) {
+        panelResized ||= entries.some(({ target }) => target === menu);
+        window.addEventListener("scroll", schedule, { passive: true });
+        schedule();
+      } else {
+        window.removeEventListener("scroll", schedule);
+      }
+    });
+    layout.observe(menu);
+    layout.observe(document.body);
+    window.addEventListener("resize", schedule);
+    window.addEventListener("pageshow", () => {
+      // Give native scroll restoration a frame before using the ordinary reading position.
+      window.requestAnimationFrame(() => {
+        restoring = false;
+        schedule();
+      });
+    });
+    window.addEventListener("hashchange", followFragment);
+    menu.addEventListener("click", (event) => {
+      // Following the same fragment again does not dispatch hashchange.
+      const link = event.target.closest("a");
+      if (link && link.hash === window.location.hash) {
+        window.requestAnimationFrame(followFragment);
+      }
+    });
+  };
+
   const initializeNavigation = () => {
     const header = document.querySelector("[data-site-header]");
     const button = document.querySelector(".menu-toggle");
@@ -356,6 +492,7 @@
   const initialize = () => {
     initializeTheme();
     initializeHeader();
+    initializeHeadingMenu();
     initializeNavigation();
   };
 
