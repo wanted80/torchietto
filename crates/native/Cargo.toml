@@ -1,7 +1,7 @@
 [package]
 name = "torchietto-native"
 include = ["/src/**", "/build.rs", "/resources/**", "/licenses/**", "/LICENSE"]
-version = "1.2.0"
+version = "1.3.0"
 readme.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -16,5 +16,5 @@ workspace = true
 
 [dependencies]
 toml = { version = "1.2", default-features = false, features = ["parse"] }
-torchietto-model = { path = "../model", version = "1.2.0" }
-torchietto-theme = { path = "../theme", version = "1.2.0" }
+torchietto-model = { path = "../model", version = "1.3.0" }
+torchietto-theme = { path = "../theme", version = "1.3.0" }
