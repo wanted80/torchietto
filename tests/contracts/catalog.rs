@@ -27,6 +27,10 @@ fn config_validates_profiles_site_language_and_policy() {
         ("heading_menu", "true", "expected 'off', 'left' or 'right'"),
         ("language", "'en-x'", "invalid language tag"),
         ("articles", "0", "must be positive"),
+        ("profiles", "false", "expected an array of profiles"),
+        ("profiles", "[true]", "expected a table"),
+        ("profiles", "[{label='No URL'}]", "missing field 'url'"),
+        ("csp", "true", "expected a table"),
         ("profiles", many.as_str(), "too many profile links"),
         ("profiles", "[{extra = true}]", "unknown field 'extra'"),
         (
