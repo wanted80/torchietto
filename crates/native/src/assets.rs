@@ -360,7 +360,7 @@ impl Assets {
         ]))
     }
 }
-fn theme_diagnostic(error: torchietto_theme::TemplateError) -> Diagnostic {
+pub(crate) fn theme_diagnostic(error: torchietto_theme::TemplateError) -> Diagnostic {
     let path = format!("site/theme/{}", error.path);
     match error.line {
         Some(line) => Diagnostic::at_line(&path, line, error.detail),

@@ -4,9 +4,8 @@ use super::{
     views::{ItemLayout, item_view, tag_view},
 };
 use crate::{
-    assets::{Assets, Blob},
+    assets::{Assets, Blob, theme_diagnostic},
     catalog::{Catalog, Config, Item, link},
-    diagnostic::Diagnostic,
     fsutil::Result,
 };
 use torchietto_model::{ContentKind, decode};
@@ -82,7 +81,8 @@ impl Site<'_> {
         let body = self
             .assets
             .theme
-            .render(p.template, &data, &self.assets.urls)?;
+            .render_detailed(p.template, &data, &self.assets.urls)
+            .map_err(theme_diagnostic)?;
         let image = p.item.and_then(|(i, _)| {
             i.cover.as_ref().map(|cv| {
                 (
@@ -126,7 +126,8 @@ impl Site<'_> {
         Ok(Blob::Bytes(
             self.assets
                 .theme
-                .render("layout.html", &data, &self.assets.urls)?
+                .render_detailed("layout.html", &data, &self.assets.urls)
+                .map_err(theme_diagnostic)?
                 .as_str()
                 .as_bytes()
                 .to_vec(),
@@ -203,9 +204,9 @@ pub(super) fn pages(
     let all: Value = articles.clone().into();
     let mut add = |p: Page<'_>| -> Result<()> {
         let name = output_name(p.route)?;
-        let html = site.render(&p).map_err(|e| {
-            Diagnostic::at(p.item.map(|(i, _)| i.source.as_str()).unwrap_or(p.route), e)
-        })?;
+        let html = site
+            .render(&p)
+            .map_err(|e| e.with_path(p.item.map(|(i, _)| i.source.as_str()).unwrap_or(p.route)))?;
         outputs.insert(name, html)
     };
     for (route, title, description, template) in [

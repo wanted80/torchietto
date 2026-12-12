@@ -537,3 +537,20 @@ fn json_formatted_errors_distinguish_front_matter_and_nested_assets()
     assert!(error.get("message")?.text()?.contains(&source));
     Ok(())
 }
+
+#[test]
+fn json_points_to_the_template_when_layout_expansion_invalidates_the_head()
+-> Result<(), Box<dyn std::error::Error>> {
+    let site = Site::journal();
+    let path = "site/theme/layout.html";
+    site.write(
+        path,
+        "<head>{{site.title}}\n{{head}}</head><body>{{body}}</body>",
+    );
+    let response = site.expect_status(&["build"], 1);
+    let error = response.get("error")?;
+    assert_eq!(error.get("path")?.text()?, path);
+    assert_eq!(error.get("line")?.natural()?, 2);
+    assert!(error.get("detail")?.text()?.contains("inside <head>"));
+    Ok(())
+}

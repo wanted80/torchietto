@@ -8,6 +8,7 @@ fn rejects_excessive_depth_even_when_rendering_directly() {
     assert!(
         theme
             .output(
+                "page",
                 &[],
                 &Value::Empty,
                 &BTreeMap::new(),

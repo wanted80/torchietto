@@ -269,3 +269,26 @@ fn render_propagates_errors_inside_a_conditional() -> Result<(), String> {
     );
     Ok(())
 }
+
+#[test]
+fn rendering_reports_the_failing_partial_and_expression() -> Result<(), String> {
+    let sources = BTreeMap::from([
+        ("page".into(), "{{> partials/card}}".into()),
+        (
+            "partials/card".into(),
+            "line one\n{{#if title}}\n{{asset logo}}\n{{/if}}".into(),
+        ),
+    ]);
+    let theme = Theme::compile(sources, &BTreeSet::from(["logo".into()]))?;
+    let error = theme
+        .render_detailed(
+            "page",
+            &record([("title", "Coast".into())]),
+            &BTreeMap::new(),
+        )
+        .expect_err("missing runtime asset");
+    assert_eq!(error.path, "partials/card");
+    assert_eq!(error.line, Some(3));
+    assert_eq!(error.detail, "missing asset 'logo'");
+    Ok(())
+}
