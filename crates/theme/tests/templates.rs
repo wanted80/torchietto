@@ -5,6 +5,7 @@
     reason = "Test fixtures and simulated failures have explicit expected outcomes."
 )]
 use std::collections::{BTreeMap, BTreeSet};
+use torchietto_model::ContentKind;
 use torchietto_model::markdown::{Block, Document, Inline};
 use torchietto_theme::{Theme, Value, markdown, record};
 
@@ -161,24 +162,43 @@ fn original_markdown_api_still_accepts_published_list_and_link_types() {
 
 #[test]
 fn head_omits_optional_preloads_and_icons_with_no_assets() {
-    let head = torchietto_theme::Head {
-        title: "Site",
-        social_title: "Site",
-        author: "Writer",
-        sitename: "Journal",
-        canonical: "https://example.net/",
-        description: "Short",
-        bundled_theme_script: false,
-        noindex: false,
-        article: false,
-        csp: None,
-        image: None,
-    };
-    let html = head.render(&BTreeMap::new());
+    fn head<K>(article: K) -> torchietto_theme::Head<'static, K> {
+        torchietto_theme::Head {
+            title: "Site",
+            social_title: "Site",
+            author: "Writer",
+            sitename: "Journal",
+            canonical: "https://example.net/",
+            description: "Short",
+            bundled_theme_script: false,
+            noindex: false,
+            article,
+            csp: None,
+            image: None,
+        }
+    }
+
+    let assets = BTreeMap::new();
+    let page = head(ContentKind::Page);
+    let html = page.render(&assets);
+    assert_eq!(html.as_str(), head(false).render(&assets).as_str());
+    assert!(
+        html.as_str()
+            .contains(r#"property="og:type" content="website""#)
+    );
     assert!(html.as_str().contains("<title>Site</title>"));
     for tag in ["rel=\"preload\"", "rel=\"icon\"", "<script"] {
         assert!(!html.as_str().contains(tag));
     }
+
+    let article = head(ContentKind::Article);
+    let legacy = head(true);
+    let html = article.render(&assets);
+    assert_eq!(html.as_str(), legacy.render(&assets).as_str());
+    assert!(
+        html.as_str()
+            .contains(r#"property="og:type" content="article""#)
+    );
 }
 
 #[test]

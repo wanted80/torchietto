@@ -108,57 +108,61 @@ impl<K: Copy + Into<ContentKind>> Head<'_, K> {
                 ))
             }
         }
-        for (key, preload) in [
-            ("assets/fonts/torchietto-logo/torchietto-logo.woff2", true),
-            (
-                "assets/fonts/atkinson-hyperlegible-next/atkinson-hyperlegible-next-variable.woff2",
-                assets.contains_key("site.css"),
-            ),
-        ] {
-            if preload && let Some(url) = assets.get(key) {
-                s.push_str(&format!(
-                    r#"<link rel="preload" href="{}" as="font" type="font/woff2" crossorigin>"#,
-                    escape(url)
-                ));
-                s.push('\n');
-            }
-        }
-        for (key, mime) in [
-            ("favicon.ico", "image/x-icon"),
-            ("favicon.svg", "image/svg+xml"),
-        ] {
-            if let Some(url) = assets.get(key) {
-                s.push_str(&format!(
-                    "<link rel=\"icon\" href=\"{}\" type=\"{mime}\">\n",
-                    escape(url)
-                ));
-            }
-        }
-        for key in [
-            "theme.css",
-            "site.css",
-            "src/main.css",
-            "theme.js",
-            "site.js",
-            "src/main.mjs",
-        ] {
-            if let Some(url) = assets.get(key) {
-                let u = escape(url);
-                let tag = if key.ends_with(".mjs") {
-                    format!("<script type=\"module\" src=\"{u}\"></script>")
-                } else if key == "theme.js" && self.bundled_theme_script {
-                    // A parser-blocking script waits for the preceding stylesheets
-                    // before choosing the initial theme. Author scripts run after parsing.
-                    format!("<script src=\"{u}\"></script>")
-                } else if key.ends_with(".js") {
-                    format!("<script defer src=\"{u}\"></script>")
-                } else {
-                    format!("<link rel=\"stylesheet\" href=\"{u}\">")
-                };
-                s.push_str(&tag);
-                s.push('\n')
-            }
-        }
+        append_assets(&mut s, assets, self.bundled_theme_script);
         TrustedHtml(s)
+    }
+}
+
+fn append_assets(s: &mut String, assets: &BTreeMap<String, String>, bundled_theme_script: bool) {
+    for (key, preload) in [
+        ("assets/fonts/torchietto-logo/torchietto-logo.woff2", true),
+        (
+            "assets/fonts/atkinson-hyperlegible-next/atkinson-hyperlegible-next-variable.woff2",
+            assets.contains_key("site.css"),
+        ),
+    ] {
+        if preload && let Some(url) = assets.get(key) {
+            s.push_str(&format!(
+                r#"<link rel="preload" href="{}" as="font" type="font/woff2" crossorigin>"#,
+                escape(url)
+            ));
+            s.push('\n');
+        }
+    }
+    for (key, mime) in [
+        ("favicon.ico", "image/x-icon"),
+        ("favicon.svg", "image/svg+xml"),
+    ] {
+        if let Some(url) = assets.get(key) {
+            s.push_str(&format!(
+                "<link rel=\"icon\" href=\"{}\" type=\"{mime}\">\n",
+                escape(url)
+            ));
+        }
+    }
+    for key in [
+        "theme.css",
+        "site.css",
+        "src/main.css",
+        "theme.js",
+        "site.js",
+        "src/main.mjs",
+    ] {
+        if let Some(url) = assets.get(key) {
+            let u = escape(url);
+            let tag = if key.ends_with(".mjs") {
+                format!("<script type=\"module\" src=\"{u}\"></script>")
+            } else if key == "theme.js" && bundled_theme_script {
+                // A parser-blocking script waits for the preceding stylesheets
+                // before choosing the initial theme. Author scripts run after parsing.
+                format!("<script src=\"{u}\"></script>")
+            } else if key.ends_with(".js") {
+                format!("<script defer src=\"{u}\"></script>")
+            } else {
+                format!("<link rel=\"stylesheet\" href=\"{u}\">")
+            };
+            s.push_str(&tag);
+            s.push('\n')
+        }
     }
 }
