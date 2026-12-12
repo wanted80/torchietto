@@ -1,6 +1,8 @@
 //! The original Markdown model. See [extended] for the grammar used by the publisher.
 pub mod extended;
+mod inline;
 mod styles;
+use inline::{Grammar, Step};
 #[cfg(test)]
 #[path = "tests/markdown.rs"]
 mod tests;
@@ -346,69 +348,77 @@ fn style_pairs(source: &str) -> styles::Pairs {
         1
     })
 }
-fn inlines(s: &str, mut line: usize, depth: usize) -> Result<Vec<Inline>, SourceError> {
-    if depth > 16 {
-        return Err(SourceError::at(line, "inline nesting exceeds 16 levels"));
+struct Original<'a> {
+    source: &'a str,
+    skip_until: usize,
+}
+
+impl Grammar for Original<'_> {
+    type Node = Inline;
+
+    fn text(value: String) -> Inline {
+        Inline::Text(value)
     }
-    let mut out = Vec::new();
-    let styles = style_pairs(s);
-    let mut skip_brackets_until = 0;
-    let (mut plain, mut pos) = (0, 0);
-    while let Some(off) = s[pos..].find(['`', '[', '*', '~']) {
-        let i = pos + off;
-        line += s[pos..i].bytes().filter(|b| *b == b'\n').count();
-        let rest = &s[i..];
-        let mut matched = None;
-        if let Some(tail) = rest.strip_prefix('`')
-            && let Some(n) = code_end(tail)
-        {
-            matched = Some((n + 2, Inline::Code(tail[..n].into())))
-        } else if let Some(tail) = rest.strip_prefix('[')
-            && i >= skip_brackets_until
-            && !s[..i].ends_with('!')
-        {
-            let Some((label, target)) = link_bounds(tail) else {
-                skip_brackets_until = i + 1 + tail.find([']', '\n']).unwrap_or(tail.len());
-                pos = i + 1;
-                continue;
-            };
-            if label.trim().is_empty() || !valid_target(target) {
-                return Err(SourceError::at(
-                    line,
-                    format!("invalid Markdown link '{target}'"),
-                ));
-            }
-            matched = Some((
-                label.len() + target.len() + 4,
-                Inline::Link {
-                    label: inlines(label, line, depth + 1)?,
-                    target: target.into(),
-                    line,
-                },
+    fn code(value: String) -> Inline {
+        Inline::Code(value)
+    }
+    fn styled(
+        &mut self,
+        style: styles::Style,
+        body: &str,
+        line: usize,
+        depth: usize,
+    ) -> Result<Inline, SourceError> {
+        let inner = inlines(body, line, depth)?;
+        Ok(match style {
+            styles::Style::Strong => Inline::Strong(inner),
+            styles::Style::Strike => Inline::Strike(inner),
+            styles::Style::Emphasis => Inline::Emphasis(inner),
+        })
+    }
+
+    fn special(
+        &mut self,
+        pos: usize,
+        line: usize,
+        depth: usize,
+        _: &str,
+    ) -> Result<Step<Inline>, SourceError> {
+        let source = self.source;
+        if source.as_bytes()[pos] != b'[' || pos < self.skip_until || source[..pos].ends_with('!') {
+            return Ok(Step::Literal(1));
+        }
+        let tail = &source[pos + 1..];
+        let Some((label, target)) = link_bounds(tail) else {
+            self.skip_until = pos + 1 + tail.find([']', '\n']).unwrap_or(tail.len());
+            return Ok(Step::Literal(1));
+        };
+        if label.trim().is_empty() || !valid_target(target) {
+            return Err(SourceError::at(
+                line,
+                format!("invalid Markdown link '{target}'"),
             ));
-        } else if let Some(&(style, close)) = styles.get(&i) {
-            let inner = inlines(&s[i + style.width()..close], line, depth + 1)?;
-            let node = match style {
-                styles::Style::Strong => Inline::Strong(inner),
-                styles::Style::Strike => Inline::Strike(inner),
-                styles::Style::Emphasis => Inline::Emphasis(inner),
-            };
-            matched = Some((close + style.width() - i, node));
         }
-        if let Some((len, node)) = matched {
-            if plain < i {
-                out.push(Inline::Text(s[plain..i].into()))
-            }
-            out.push(node);
-            pos = i + len;
-            plain = pos;
-            line += s[i..pos].bytes().filter(|b| *b == b'\n').count()
-        } else {
-            pos = i + 1
-        }
+        Ok(Step::Emit(
+            label.len() + target.len() + 4,
+            Inline::Link {
+                label: inlines(label, line, depth + 1)?,
+                target: target.into(),
+                line,
+            },
+        ))
     }
-    if plain < s.len() {
-        out.push(Inline::Text(s[plain..].into()))
-    }
-    Ok(out)
+}
+
+fn inlines(source: &str, line: usize, depth: usize) -> Result<Vec<Inline>, SourceError> {
+    inline::scan(
+        source,
+        line,
+        depth,
+        style_pairs(source),
+        Original {
+            source,
+            skip_until: 0,
+        },
+    )
 }

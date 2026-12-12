@@ -126,3 +126,48 @@ fn detailed_errors_retain_header_offsets_and_legacy_messages() -> Result<(), Str
     }
     Ok(())
 }
+
+#[test]
+fn shared_inline_syntax_preserves_metadata_and_source_lines() -> Result<(), String> {
+    for newline in ["\n", "\r\n"] {
+        let source = [
+            "# **海 *map***",
+            "",
+            "Read *[a `]`](page)*,",
+            "~~see [**b**](other)~~ [unclosed",
+            "and 🌦️ [more](#end).",
+            "",
+            "- `[skip](code)` and [c](file)",
+        ]
+        .join(newline);
+        let mut original = Document::parse_after(&source, 3)?;
+        let mut extended = extended::Document::parse_after(&source, 3)?;
+        assert_eq!(original.node_count(), extended.node_count());
+        assert_eq!(original.first_paragraph(), extended.first_paragraph());
+        assert_eq!(original.links(), extended.links());
+        assert_eq!(
+            original.links(),
+            alloc::vec![("page", 6), ("other", 7), ("#end", 8), ("file", 10)]
+        );
+        assert_eq!(original.take_title(), extended.take_title());
+    }
+    Ok(())
+}
+
+#[test]
+fn images_and_escapes_remain_specific_to_extended_markdown() -> Result<(), String> {
+    let source = "![wave](sea.png)\\\n\\*literal\\*";
+    let original = Document::parse(source)?;
+    let extended = extended::Document::parse(source)?;
+    assert_eq!(
+        original.first_paragraph().as_deref(),
+        Some("![wave](sea.png)\\ \\literal\\")
+    );
+    assert!(original.links().is_empty());
+    assert_eq!(
+        extended.first_paragraph().as_deref(),
+        Some("wave *literal*")
+    );
+    assert_eq!(extended.images(), alloc::vec![("sea.png", 1)]);
+    Ok(())
+}
