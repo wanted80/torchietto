@@ -1,10 +1,38 @@
 //! Identify source directories independently of parsing individual documents.
-use super::{Diagnostic, Path, Result, at, entries, path, valid_date};
+use crate::{
+    diagnostic::Diagnostic,
+    fsutil::{Result, at, entries, path},
+};
+use std::path::Path;
+use torchietto_model::valid_date;
+
+#[derive(Clone, Ord, PartialOrd, Eq, PartialEq)]
+pub(crate) struct ArticleDate(String);
+impl ArticleDate {
+    fn parse(date: String) -> Option<Self> {
+        valid_date(&date).then_some(Self(date))
+    }
+    pub(crate) fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+pub(crate) enum ContentKind {
+    Article(ArticleDate),
+    Page,
+}
+impl ContentKind {
+    pub(crate) fn date(&self) -> Option<&ArticleDate> {
+        match self {
+            Self::Article(date) => Some(date),
+            Self::Page => None,
+        }
+    }
+}
 
 pub(super) struct Directory {
     pub(super) rel: String,
     pub(super) slug: String,
-    pub(super) date: String,
+    pub(super) kind: ContentKind,
 }
 
 fn subdirectories(root: &Path, rel: &str) -> Result<Vec<String>> {
@@ -46,18 +74,17 @@ fn articles(root: &Path) -> Result<Vec<Directory>> {
             }
             for d in subdirectories(root, &month)? {
                 let day = format!("{month}/{d}");
-                let date = format!("{y}-{m}-{d}");
-                if !valid_date(&date) {
+                let Some(date) = ArticleDate::parse(format!("{y}-{m}-{d}")) else {
                     return Err(Diagnostic::at(
                         day,
-                        format!("invalid article directory date {date}"),
+                        format!("invalid article directory date {y}-{m}-{d}"),
                     ));
-                }
+                };
                 for slug in subdirectories(root, &day)? {
                     dirs.push(Directory {
                         rel: format!("{day}/{slug}"),
                         slug,
-                        date: date.clone(),
+                        kind: ContentKind::Article(date.clone()),
                     });
                 }
             }
@@ -83,7 +110,7 @@ pub(super) fn discover(root: &Path) -> Result<Vec<Directory>> {
         .map(|slug| Directory {
             rel: format!("content/pages/{slug}"),
             slug,
-            date: String::new(),
+            kind: ContentKind::Page,
         })
         .collect();
     let articles = articles(root)?;

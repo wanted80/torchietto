@@ -11,7 +11,7 @@ use std::{
     path::{Path, PathBuf},
 };
 use torchietto_model::{
-    Tag, checked_url, decode, encoded_path,
+    Tag, decode, encoded_path,
     json::{Json, object},
     normalized_path, safe_file,
 };
@@ -99,7 +99,11 @@ fn item_view(
     let url = format!("{base}{}", i.route.as_str());
     let (document, headings, heading_menu) = match layout {
         ItemLayout::Detail(menu) => {
-            let kind = if i.date.is_empty() { "page" } else { "article" };
+            let kind = if i.kind.date().is_none() {
+                "page"
+            } else {
+                "article"
+            };
             let prefix = format!("{kind}-{}", i.slug.as_str());
             let (document, headings) = indexed_markdown(&i.doc, base, i.route.as_str(), 1, &prefix);
             (
@@ -144,8 +148,15 @@ fn item_view(
     record([
         ("title", i.title.as_str().into()),
         ("description", i.description.as_str().into()),
-        ("date", i.date.as_str().into()),
-        ("date_label", date_label(&i.date).into()),
+        ("date", i.kind.date().map_or("", |d| d.as_str()).into()),
+        (
+            "date_label",
+            i.kind
+                .date()
+                .map(|d| date_label(d.as_str()))
+                .unwrap_or_default()
+                .into(),
+        ),
         ("slug", i.slug.as_str().into()),
         ("url", url.into()),
         ("cover", cover),
@@ -191,7 +202,7 @@ impl Site<'_> {
             .map(|&(label, route)| {
                 link(
                     Some(label),
-                    &format!("{}{route}", c.base),
+                    &format!("{}{route}", c.url.base()),
                     if route == p.route
                         || (matches!(route, "/articles/" | "/tags/") && p.route.starts_with(route))
                     {
@@ -208,7 +219,7 @@ impl Site<'_> {
             ("title", p.title.into()),
             ("tag_label", p.tag_label.into()),
             ("description", p.description.into()),
-            ("base_path", c.base.as_str().into()),
+            ("base_path", c.url.base().into()),
             ("item", p.item.map(|(_, v)| v.clone()).unwrap_or_default()),
             ("featured", self.featured.clone()),
             ("articles", p.articles.clone()),
@@ -227,11 +238,14 @@ impl Site<'_> {
             .theme
             .render(p.template, &data, &self.assets.urls)?;
         let image = p.item.and_then(|(i, _)| {
-            i.cover
-                .as_ref()
-                .map(|cv| (format!("{}{}{}", c.url, i.route.as_str(), cv.file), cv))
+            i.cover.as_ref().map(|cv| {
+                (
+                    format!("{}{}{}", c.url.as_str(), i.route.as_str(), cv.file),
+                    cv,
+                )
+            })
         });
-        let canonical = format!("{}{}", c.url, p.route);
+        let canonical = format!("{}{}", c.url.as_str(), p.route);
         let head = Head {
             bundled_theme_script: self.assets.bundled_theme_script,
             title: &title,
@@ -241,7 +255,7 @@ impl Site<'_> {
             sitename: &c.sitename,
             canonical: &canonical,
             csp: c.csp.as_deref(),
-            article: p.item.is_some_and(|(i, _)| !i.date.is_empty()),
+            article: p.item.is_some_and(|(i, _)| i.kind.date().is_some()),
             noindex: p.route == "/404.html",
             image: image.as_ref().map(|(url, cv)| {
                 (
@@ -306,7 +320,7 @@ pub(crate) fn validate_site(root: &Path) -> Result<Publication> {
     let root = at(root, root.canonicalize())?;
     let config = Config::load(&root)?;
     let mut catalog = Catalog::load(&root)?;
-    let assets = Assets::load(Some(&root), &config.base)?;
+    let assets = Assets::load(Some(&root), config.url.base())?;
     let asset_count = catalog.attachments.len() + assets.files.len();
     let mut outputs = Outputs::default();
     for (name, data) in std::mem::take(&mut catalog.attachments) {
@@ -322,9 +336,9 @@ pub(crate) fn validate_site(root: &Path) -> Result<Publication> {
     let view = |i: &Item| {
         item_view(
             i,
-            &config.base,
+            config.url.base(),
             &counts_by_tag,
-            ItemLayout::Detail(config.heading_menu),
+            ItemLayout::Detail(config.heading_menu.side()),
         )
     };
     let articles = catalog.articles.iter().map(view).collect::<Vec<_>>();
@@ -332,7 +346,7 @@ pub(crate) fn validate_site(root: &Path) -> Result<Publication> {
     let tags = catalog
         .tags
         .iter()
-        .map(|(s, n)| tag_view(s, *n, &config.base))
+        .map(|(s, n)| tag_view(s, *n, config.url.base()))
         .collect::<Vec<_>>();
     let mut menu = vec![
         ("Articles", "/articles/"),
@@ -364,7 +378,7 @@ pub(crate) fn validate_site(root: &Path) -> Result<Publication> {
         featured: catalog
             .articles
             .first()
-            .map(|i| item_view(i, &config.base, &counts_by_tag, ItemLayout::Featured))
+            .map(|i| item_view(i, config.url.base(), &counts_by_tag, ItemLayout::Featured))
             .unwrap_or_default(),
         home_grid_class: if archive.is_empty() && home_tag_count == 0 {
             "home-grid home-grid-empty"
@@ -439,7 +453,7 @@ pub(crate) fn validate_site(root: &Path) -> Result<Publication> {
             title: &i.title,
             tag_label: "",
             description: &i.description,
-            template: &i.layout,
+            template: i.layout.as_str(),
             item: Some((i, v)),
             articles: all.clone(),
         })?
@@ -511,7 +525,7 @@ pub(crate) fn validate_site(root: &Path) -> Result<Publication> {
         root,
         files,
         counts,
-        base: config.base,
+        base: config.url.base().to_owned(),
     })
 }
 fn output_name(route: &str) -> Result<String> {
@@ -539,7 +553,7 @@ fn validate_reference(
     }
     let logical = if let Some((scheme, rest)) = torchietto_model::http_url_parts(t) {
         let (host, path) = rest.split_at(rest.find('/').unwrap_or(rest.len()));
-        let origin = checked_url(&c.url)?.0;
+        let origin = c.url.origin();
         let site = torchietto_model::authority(origin.trim_start_matches("https://"), 443);
         let host = host.rsplit('@').next().unwrap_or(host);
         let target = torchietto_model::authority(host, 443);
@@ -551,10 +565,13 @@ fn validate_reference(
             return Ok(());
         }
         let path = if path.is_empty() { "/" } else { path };
-        let base = normalized_path(&c.base)?;
+        let base = normalized_path(c.url.base())?;
         let base = base.trim_end_matches('/');
         let origin_path = normalized_path(path)?;
-        if let Some(raw) = path.strip_prefix(&c.base).filter(|s| s.starts_with('/')) {
+        if let Some(raw) = path
+            .strip_prefix(c.url.base())
+            .filter(|s| s.starts_with('/'))
+        {
             normalized_path(raw)?;
         }
         let Some(trimmed) = origin_path
@@ -607,12 +624,12 @@ fn llms(c: &Config, cat: &Catalog) -> String {
             out.push_str(&format!(
                 "\n- [{}]({}{}): {}",
                 clean(&i.title),
-                c.url,
+                c.url.as_str(),
                 i.route.as_str(),
                 clean(&i.description)
             ));
-            if !i.date.is_empty() {
-                out.push_str(&format!(" (Published: {})", i.date))
+            if let Some(date) = i.kind.date() {
+                out.push_str(&format!(" (Published: {})", date.as_str()))
             }
         }
         out.push('\n')

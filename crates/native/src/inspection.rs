@@ -19,7 +19,7 @@ pub(crate) fn inspect(
         "theme" => Assets::load(effective.then_some(root), "")?.inspect(filter),
         "assets" => {
             let base = if effective {
-                Config::load(root)?.base
+                Config::load(root)?.url.base().to_owned()
             } else {
                 String::new()
             };
@@ -79,6 +79,10 @@ fn config() -> Result<Json> {
     let starter = include_str!("../resources/starter/site/config.toml");
     Ok(object([
         ("file", "site/config.toml".into()),
+        (
+            "profile_icons",
+            strings(crate::catalog::PROFILE_ICONS.iter().copied()),
+        ),
         ("syntax", "TOML, UTF-8".into()),
         ("required", strings(CONFIG_KEYS[..7].iter().copied())),
         (
