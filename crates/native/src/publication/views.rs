@@ -1,7 +1,7 @@
 //! Build the template data for tags, item summaries and detail pages.
 use crate::catalog::Item;
 use std::collections::BTreeMap;
-use torchietto_model::Tag;
+use torchietto_model::{ContentKind, Tag};
 use torchietto_theme::{Value, extended_markdown, indexed_markdown, record};
 
 pub(super) fn tag_view(tag: &Tag, count: usize, base: &str) -> Value {
@@ -62,10 +62,9 @@ pub(super) fn item_view(
     let url = format!("{base}{}", i.route.as_str());
     let (document, headings, heading_menu) = match layout {
         ItemLayout::Detail(menu) => {
-            let kind = if i.kind.date().is_none() {
-                "page"
-            } else {
-                "article"
+            let kind = match i.kind.content_kind() {
+                ContentKind::Page => "page",
+                ContentKind::Article => "article",
             };
             let prefix = format!("{kind}-{}", i.slug.as_str());
             let (document, headings) = indexed_markdown(&i.doc, base, i.route.as_str(), 1, &prefix);

@@ -1,5 +1,5 @@
 //! Resolve metadata from front matter, document text and the source directory.
-use super::discovery::{ArticleDate, ContentKind};
+use super::discovery::SourceKind;
 use super::limits;
 use crate::{frontmatter, fsutil::Result, image::cover_size};
 use std::{collections::BTreeSet, path::Path};
@@ -39,7 +39,7 @@ pub(crate) struct Item {
     pub(crate) route: Route,
     pub(crate) title: String,
     pub(crate) description: String,
-    pub(crate) kind: ContentKind,
+    pub(crate) kind: SourceKind,
     pub(crate) tags: Vec<Tag>,
     pub(crate) cover: Option<Cover>,
     pub(crate) order: Option<usize>,
@@ -59,12 +59,11 @@ impl Metadata {
     pub(super) fn parse(
         fields: frontmatter::ContentFields,
         doc: &mut Document,
-        date: Option<&ArticleDate>,
+        kind: &SourceKind,
         dir: &Path,
         files: &[String],
         lines: &frontmatter::FieldLines,
     ) -> Result<Self> {
-        let article = date.is_some();
         let title = fields
             .title
             .or_else(|| doc.take_title())
@@ -76,10 +75,9 @@ impl Metadata {
         };
         required_text(&description, "description", limits::DESCRIPTION)
             .map_err(|e| lines.error("description", e))?;
-        let layout = fields.layout.as_deref().unwrap_or(if article {
-            "templates/article.html"
-        } else {
-            "templates/page.html"
+        let layout = fields.layout.as_deref().unwrap_or(match kind {
+            SourceKind::Article(_) => "templates/article.html",
+            SourceKind::Page => "templates/page.html",
         });
         let layout = TemplatePath::parse(layout).map_err(|e| lines.error("layout", e))?;
         let mut metadata = Self {
@@ -90,7 +88,7 @@ impl Metadata {
             cover: None,
             order: None,
         };
-        if let Some(date) = date {
+        if let SourceKind::Article(date) = kind {
             let date = date.as_str();
             if fields.date.as_deref().is_some_and(|d| d != date) {
                 return Err(lines

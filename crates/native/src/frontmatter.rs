@@ -2,6 +2,7 @@
 type Result<T> = std::result::Result<T, String>;
 use std::collections::BTreeMap;
 use toml::de::{DeTable, DeValue};
+use torchietto_model::ContentKind;
 
 pub(crate) const MAX_HEADER: usize = 16_384;
 pub(crate) struct Header<'a> {
@@ -99,7 +100,11 @@ pub(crate) struct ContentFields {
 }
 
 impl Header<'_> {
-    pub(crate) fn fields(&self, article: bool, lines: &mut FieldLines) -> Result<ContentFields> {
+    pub(crate) fn fields(
+        &self,
+        kind: ContentKind,
+        lines: &mut FieldLines,
+    ) -> Result<ContentFields> {
         let line = |byte| source_line(self.toml, byte, 2);
         let table = parse_table(self.toml, 2)?;
         let mut fields = ContentFields::default();
@@ -114,26 +119,28 @@ impl Header<'_> {
                     .ok_or_else(|| format!("line {at}: expected a string for '{name}'"))
             };
             let invalid_type = || format!("line {at}: invalid type for '{name}'");
-            match name.as_ref() {
-                "title" => fields.title = Some(string()?),
-                "description" => fields.description = Some(string()?),
-                "layout" => fields.layout = Some(string()?),
-                "alt" if article => fields.alt = Some(string()?),
-                "date" if article => {
+            match (kind, name.as_ref()) {
+                (_, "title") => fields.title = Some(string()?),
+                (_, "description") => fields.description = Some(string()?),
+                (_, "layout") => fields.layout = Some(string()?),
+                (ContentKind::Article, "alt") => fields.alt = Some(string()?),
+                (ContentKind::Article, "date") => {
                     fields.date = Some(match value {
                         DeValue::Datetime(d) if d.time.is_none() => d.to_string(),
                         _ => string()?,
                     });
                 }
-                "cover" if article => fields.cover = value.as_bool().ok_or_else(invalid_type)?,
-                "menu_order" if !article => {
+                (ContentKind::Article, "cover") => {
+                    fields.cover = value.as_bool().ok_or_else(invalid_type)?
+                }
+                (ContentKind::Page, "menu_order") => {
                     let n = value.as_integer().ok_or_else(invalid_type)?;
                     fields.menu_order =
                         Some(usize::from_str_radix(n.as_str(), n.radix()).map_err(|_| {
                             format!("line {at}: menu_order must be a positive integer")
                         })?);
                 }
-                "tags" if article => {
+                (ContentKind::Article, "tags") => {
                     let items = value.as_array().ok_or_else(invalid_type)?;
                     if items.len() > crate::catalog::limits::TAGS {
                         return Err(format!("line {at}: at most eight tags per article"));

@@ -9,7 +9,7 @@ use crate::{
     diagnostic::Diagnostic,
     fsutil::Result,
 };
-use torchietto_model::decode;
+use torchietto_model::{ContentKind, decode};
 use torchietto_theme::{Head, Value, record};
 
 struct Page<'a> {
@@ -101,7 +101,9 @@ impl Site<'_> {
             sitename: &c.sitename,
             canonical: &canonical,
             csp: c.csp.as_deref(),
-            article: p.item.is_some_and(|(i, _)| i.kind.date().is_some()),
+            article: p
+                .item
+                .map_or(ContentKind::Page, |(i, _)| i.kind.content_kind()),
             noindex: p.route == "/404.html",
             image: image.as_ref().map(|(url, cv)| {
                 (

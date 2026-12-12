@@ -74,3 +74,16 @@ fn slug_boundaries_and_reserved_names_are_consistent() -> Result<(), String> {
     }
     Ok(())
 }
+
+#[test]
+fn routes_use_content_kind_and_preserve_existing_callers() -> Result<(), String> {
+    let slug = Slug::parse("coast")?;
+    for (kind, legacy, path) in [
+        (ContentKind::Article, true, "/articles/coast/"),
+        (ContentKind::Page, false, "/coast/"),
+    ] {
+        assert_eq!(Route::item(&slug, kind).as_str(), path);
+        assert_eq!(Route::item(&slug, legacy), Route::item(&slug, kind));
+    }
+    Ok(())
+}

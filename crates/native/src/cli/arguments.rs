@@ -2,7 +2,7 @@
 use super::{Failure, usage};
 use crate::{
     authoring::utc_date,
-    catalog::{ArticleDate, ContentKind},
+    catalog::{ArticleDate, SourceKind},
     inspection::SUBJECTS,
     terminal,
 };
@@ -14,7 +14,7 @@ pub(super) enum Command<'a> {
     Version,
     Init,
     New {
-        kind: ContentKind,
+        kind: SourceKind,
         slug: Slug,
     },
     Inspect {
@@ -78,13 +78,13 @@ fn draft(kind: &str, slug: &str, options: &[&str]) -> Result<Command<'static>, F
     let slug = Slug::parse(slug).map_err(|e| usage(&e))?;
     let article = |date: String| {
         ArticleDate::parse(date)
-            .map(ContentKind::Article)
+            .map(SourceKind::Article)
             .ok_or_else(|| usage("use --date=YYYY-MM-DD with a real date"))
     };
     let kind = match (kind, options) {
         ("article", []) => article(utc_date(SystemTime::now())?)?,
         ("article", [opt]) => article(opt.strip_prefix("--date=").unwrap_or_default().into())?,
-        ("page", []) => ContentKind::Page,
+        ("page", []) => SourceKind::Page,
         _ => return Err(usage("invalid draft options")),
     };
     Ok(Command::New { kind, slug })

@@ -6,7 +6,7 @@ use super::{
 use crate::workspace::TempDir;
 use crate::{
     authoring::{draft, init, utc_date},
-    catalog::ContentKind,
+    catalog::SourceKind,
     fsutil::exclusive,
     inspection::{SUBJECTS, inspect},
 };
@@ -22,7 +22,7 @@ fn interrupted_markdown_draft_rolls_back_the_directory()
     init(&dir.path)?;
     let result = draft(
         &dir.path,
-        ContentKind::Page,
+        SourceKind::Page,
         &Slug::parse("about")?,
         |root, path, data| {
             exclusive(root, path, data)?;

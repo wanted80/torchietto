@@ -1,7 +1,7 @@
 //! Initialize workspaces and create drafts without overwriting existing content.
 use crate::{
     STARTER,
-    catalog::{self, ContentKind},
+    catalog::{self, SourceKind},
     diagnostic::Diagnostic,
     fsutil::{Result, at, exclusive, path},
 };
@@ -62,7 +62,7 @@ pub(super) fn utc_date(time: SystemTime) -> Result<String> {
 }
 pub(super) fn draft(
     root: &Path,
-    kind: ContentKind,
+    kind: SourceKind,
     slug: &Slug,
     write: impl Fn(&Path, &str, &[u8]) -> Result<()>,
 ) -> Result<Json> {
@@ -71,8 +71,8 @@ pub(super) fn draft(
     }
     let slug = slug.as_str();
     let (rel, header) = match &kind {
-        ContentKind::Page => (format!("content/pages/{slug}"), "# menu_order = 1".into()),
-        ContentKind::Article(date) => {
+        SourceKind::Page => (format!("content/pages/{slug}"), "# menu_order = 1".into()),
+        SourceKind::Article(date) => {
             catalog::check_article_slug(root, slug)?;
             let date = date.as_str();
             (

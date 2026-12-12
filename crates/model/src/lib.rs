@@ -53,17 +53,32 @@ impl Slug {
         &self.0
     }
 }
+/// The two kinds of authored content, independent of where the source is stored.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ContentKind {
+    /// An entry in the dated article collection.
+    Article,
+    /// A standalone page at the site root.
+    Page,
+}
+
+// Keep the original route and metadata APIs usable by existing Rust clients.
+impl From<bool> for ContentKind {
+    fn from(article: bool) -> Self {
+        if article { Self::Article } else { Self::Page }
+    }
+}
+
 /// A root-relative publication URL ending in a slash.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Route(String);
 impl Route {
     /// Build the page route or article archive route for a content slug.
-    pub fn item(slug: &Slug, article: bool) -> Self {
-        Self(format!(
-            "/{prefix}{}/",
-            slug.0,
-            prefix = if article { "articles/" } else { "" }
-        ))
+    pub fn item(slug: &Slug, kind: impl Into<ContentKind>) -> Self {
+        match kind.into() {
+            ContentKind::Article => Self(format!("/articles/{}/", slug.0)),
+            ContentKind::Page => Self(format!("/{}/", slug.0)),
+        }
     }
     /// Build the archive route for a tag label, percent-encoding its Unicode slug.
     pub fn tag(label: &str) -> Result<Self, String> {

@@ -4,7 +4,7 @@ use crate::{
     fsutil::{Result, at, entries, path},
 };
 use std::path::Path;
-use torchietto_model::valid_date;
+use torchietto_model::{ContentKind, valid_date};
 
 #[derive(Debug, Clone, Ord, PartialOrd, Eq, PartialEq)]
 pub(crate) struct ArticleDate(String);
@@ -17,11 +17,18 @@ impl ArticleDate {
     }
 }
 #[derive(Debug)]
-pub(crate) enum ContentKind {
+pub(crate) enum SourceKind {
     Article(ArticleDate),
     Page,
 }
-impl ContentKind {
+impl SourceKind {
+    pub(crate) fn content_kind(&self) -> ContentKind {
+        match self {
+            Self::Article(_) => ContentKind::Article,
+            Self::Page => ContentKind::Page,
+        }
+    }
+
     pub(crate) fn filename(&self) -> &'static str {
         match self {
             Self::Article(_) => "article.md",
@@ -40,7 +47,7 @@ impl ContentKind {
 pub(super) struct Directory {
     pub(super) rel: String,
     pub(super) slug: String,
-    pub(super) kind: ContentKind,
+    pub(super) kind: SourceKind,
 }
 
 fn subdirectories(root: &Path, rel: &str) -> Result<Vec<String>> {
@@ -92,7 +99,7 @@ fn articles(root: &Path) -> Result<Vec<Directory>> {
                     dirs.push(Directory {
                         rel: format!("{day}/{slug}"),
                         slug,
-                        kind: ContentKind::Article(date.clone()),
+                        kind: SourceKind::Article(date.clone()),
                     });
                 }
             }
@@ -118,7 +125,7 @@ pub(super) fn discover(root: &Path) -> Result<Vec<Directory>> {
         .map(|slug| Directory {
             rel: format!("content/pages/{slug}"),
             slug,
-            kind: ContentKind::Page,
+            kind: SourceKind::Page,
         })
         .collect();
     let articles = articles(root)?;

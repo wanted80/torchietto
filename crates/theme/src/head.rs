@@ -4,8 +4,9 @@ use alloc::{
     format,
     string::{String, ToString},
 };
+use torchietto_model::ContentKind;
 /// Generate metadata with escaped attribute values from a validated page.
-pub struct Head<'a> {
+pub struct Head<'a, K = bool> {
     /// Whether the bundled theme script should run before the first paint.
     pub bundled_theme_script: bool,
     /// Title displayed in the browser tab.
@@ -22,14 +23,15 @@ pub struct Head<'a> {
     pub canonical: &'a str,
     /// Content Security Policy to embed when provided.
     pub csp: Option<&'a str>,
-    /// Whether the Open Graph resource type is an article.
-    pub article: bool,
+    /// The content kind for Open Graph. The original boolean field remains
+    /// accepted for callers constructing a head with the previous API.
+    pub article: K,
     /// Whether to include a robots directive excluding this page from indexing.
     pub noindex: bool,
     /// Optional social image URL, alternative text, pixel width, pixel height and MIME type.
     pub image: Option<(&'a str, &'a str, usize, usize, &'a str)>,
 }
-impl Head<'_> {
+impl<K: Copy + Into<ContentKind>> Head<'_, K> {
     /// Generate the document head metadata and links to the resolved assets.
     pub fn render(&self, assets: &BTreeMap<String, String>) -> TrustedHtml {
         let mut s = String::from("<meta charset=\"utf-8\">\n");
@@ -56,7 +58,10 @@ impl Head<'_> {
             (
                 "property",
                 "og:type",
-                if self.article { "article" } else { "website" },
+                match self.article.into() {
+                    ContentKind::Article => "article",
+                    ContentKind::Page => "website",
+                },
             ),
             ("property", "og:title", self.social_title),
             ("property", "og:url", self.canonical),

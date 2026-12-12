@@ -5,7 +5,7 @@ mod links;
 mod metadata;
 use crate::{assets::Blob, diagnostic::Diagnostic, frontmatter, fsutil::*};
 pub(crate) use config::{CONFIG_KEYS, Config, PROFILE_ICONS};
-pub(super) use discovery::{ArticleDate, ContentKind, check_article_slug};
+pub(super) use discovery::{ArticleDate, SourceKind, check_article_slug};
 pub(crate) use links::link;
 use metadata::Metadata;
 pub(crate) use metadata::{ARTICLE_KEYS, Item, PAGE_KEYS};
@@ -13,7 +13,7 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     path::Path,
 };
-use torchietto_model::{Route, Slug, Tag, markdown::extended::Document};
+use torchietto_model::{ContentKind, Route, Slug, Tag, markdown::extended::Document};
 
 /// Shared by discovery, metadata validation, draft defaults and inspection.
 pub(crate) mod limits {
@@ -86,8 +86,8 @@ impl Catalog {
         for discovery::Directory { rel, slug, kind } in dirs {
             let p = path(root, &rel)?;
             let slug = Slug::parse(&slug).map_err(|e| Diagnostic::at(&rel, e))?;
-            let article = kind.date().is_some();
-            let route = Route::item(&slug, article);
+            let content_kind = kind.content_kind();
+            let route = Route::item(&slug, content_kind);
             if !routes.insert(route.clone()) {
                 return Err(Diagnostic::at(
                     &rel,
@@ -123,11 +123,11 @@ impl Catalog {
             let mut field_lines = frontmatter::FieldLines::default();
             let fields = match header {
                 Some(h) => h
-                    .fields(article, &mut field_lines)
+                    .fields(content_kind, &mut field_lines)
                     .map_err(|e| Diagnostic::at(&source, e))?,
                 None => frontmatter::ContentFields::default(),
             };
-            let metadata = Metadata::parse(fields, &mut doc, kind.date(), &p, &files, &field_lines)
+            let metadata = Metadata::parse(fields, &mut doc, &kind, &p, &files, &field_lines)
                 .map_err(|e| Diagnostic::at(&source, e))?;
             if let Some(order) = metadata.order
                 && (!orders.insert(order) || orders.len() > limits::MENU_PAGES)
@@ -187,10 +187,9 @@ impl Catalog {
                 let out = format!("{}{f}", item.route.as_str().trim_start_matches('/'));
                 c.attachments.insert(out, Blob::file(p.join(f))?);
             }
-            if article {
-                c.articles.push(item)
-            } else {
-                c.pages.push(item)
+            match content_kind {
+                ContentKind::Article => c.articles.push(item),
+                ContentKind::Page => c.pages.push(item),
             }
         }
         c.articles
