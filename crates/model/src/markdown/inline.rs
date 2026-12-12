@@ -4,6 +4,11 @@
 //! The pending literal starts at `plain` and includes any rejected openers. Only
 //! a complete span flushes it, so malformed syntax cannot split a text node
 //! or silently increase the node count.
+//!
+//! Each pass advances monotonically. Matched siblings occupy disjoint byte
+//! ranges. A nested body is scanned again with its own delimiter offsets,
+//! bounded by the 16-level limit. The marker loop also pays for ordered map
+//! lookups and grammar-specific searches for complete destinations.
 
 use super::{
     code_end,

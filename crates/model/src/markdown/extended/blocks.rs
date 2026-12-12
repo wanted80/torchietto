@@ -1,3 +1,13 @@
+//! Read blocks before parsing inline spans. Each iteration consumes at least
+//! one original line. A fence takes precedence over all syntax in its body.
+//! Rules precede headings, quotes, lists and definitions. A table can start
+//! in a paragraph, so test for its header before appending each fallback line.
+//! Keep `interrupt` in sync with the constructs that can end a paragraph.
+//!
+//! Nested lists and quotes retain source line numbers and share heading and
+//! reference state. The first definition wins, including for earlier links.
+//! The parent advances past a whole group before descending. Nesting is
+//! capped at 16, independently of the inline limit.
 use super::super::{advance_heading, fence, heading, rule};
 use super::{
     Alignment, Block, Document, Inline, List, ListItem, Reference, References, Table, code_end,

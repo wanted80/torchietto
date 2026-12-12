@@ -1,5 +1,15 @@
-//! Pair markers before parsing their contents. Each document model
-//! supplies its own link and escape syntax.
+//! Pair markers before parsing their contents. Code spans and the complete
+//! spans recognized by the grammar's `skip` callback are opaque at this level.
+//!
+//! The stack contains unmatched openers in source order. Only its top may
+//! close, so pairs cannot cross. An asterisk run first closes as many spans
+//! as fit, then opens strong pairs before any single emphasis marker. Spaces
+//! on the inside prevent asterisks from opening or closing. Tildes always
+//! pair two at a time and allow adjacent whitespace.
+//!
+//! For n bytes and k delimiters, each opener is pushed and popped at most
+//! once. Including the ordered map, pairing costs O(n + k log(k + 1)) time
+//! and O(k) space per pass, plus the grammar's own work in `skip`.
 use super::code_end;
 use alloc::{collections::BTreeMap, vec::Vec};
 

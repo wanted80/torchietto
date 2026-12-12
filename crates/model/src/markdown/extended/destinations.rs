@@ -1,4 +1,13 @@
 //! End positions for inline destinations in a single inline parsing pass.
+//!
+//! A reverse scan records each `](` candidate in increasing order of the
+//! remaining byte length. Lookups must use a suffix of that exact source.
+//! A nested label or style body gets its own index. Newlines reset the stack
+//! so parentheses on different lines can never match.
+//!
+//! The stack and index take linear space in the worst case. Finding bounds
+//! among k candidates takes O(log(k + 1)) time. Reading a quoted title and
+//! validating a URL also cost time proportional to the text examined.
 use super::super::{valid_target, valid_target_char, valid_target_scheme};
 use super::quoted_title;
 use alloc::vec::Vec;

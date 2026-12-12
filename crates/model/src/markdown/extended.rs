@@ -460,6 +460,9 @@ impl<'a> InlineSpans<'a> {
     }
 
     // On failure return the earliest nested opener worth trying independently.
+    // Both the style pass and the inline pass can skip earlier candidates.
+    // Each tracks links and images separately because only a link label can
+    // skip a complete image, and a nested link takes priority over its parent.
     fn label_end(&self, tail: &'a str, mut skip_images: bool) -> Result<usize, usize> {
         let mut pos = 0;
         let link = skip_images;

@@ -22,9 +22,19 @@ The authoring workflow uses the native executable. Container configuration belon
 
 The root executable delegates to `crates/native` for process, filesystem and network operations. `crates/model` handles Markdown, slugs, routes and the JSON used by tooling. `crates/theme` compiles templates and renders escaped output. Both portable libraries build for bare metal with `core` and `alloc`. The native build script embeds the starter workspace and default theme. The native layer reads site settings and Markdown front matter directly with the same `toml` crate that Cargo uses, with only parsing enabled. Its locked dependencies in `vendor/` support offline builds.
 
-Inside `crates/native/src/`, `cli.rs` handles argument parsing and results, and `authoring.rs` creates workspaces and drafts. `catalog/` separates discovery, site configuration, metadata and link data. `publication/` builds template views, renders pages, validates paths and references, and activates staged output. The preview server freezes a validated publication into a private file.
+Inside `crates/native/src/`, `cli.rs` coordinates one invocation. `cli/arguments.rs` parses a typed command, `cli/dispatch.rs` runs it and `cli/report.rs` formats the result. `authoring.rs` creates workspaces and drafts. `catalog/` separates discovery, site configuration, metadata and link data. `publication/` builds template views, renders pages, validates paths and references, and activates staged output. The preview server freezes a validated publication into a private file.
 
 In `crates/theme/src/`, `parser.rs` constructs template nodes and `compiler.rs` checks them against `schema.rs`. The compiler counts the longest include chain, including shared partials. The limit is 32 templates including the entry point. `render.rs` expands the checked templates. `shell.rs` validates where `head` appears before and after expansion.
+
+Use `ContentKind` when passing an article or page through routing and rendering. For diagnostics, use the detailed parsing and rendering entry points. `SourceError` keeps the optional source line and message separate. `TemplateError` also identifies the failing template. Attach workspace paths in the native layer and retain any more specific location supplied by an included template or referenced file.
+
+### Markdown parsing
+
+The original and extended grammars share delimiter pairing in `crates/model/src/markdown/styles.rs`, inline scanning in `inline.rs` and metadata traversal in `walk.rs`. Keep grammar-specific behavior such as images, escapes and reference definitions in `extended.rs` and its submodules. Extended block parsing collects definitions before resolving inline references. Each expanded destination and title consumes the document's attribute budget, which is committed only on success.
+
+Keep byte offsets relative to the current UTF-8 slice and line numbers relative to the original file, including front matter. The comments beside each pass describe delimiter precedence, limits and lookup costs. For shared syntax, test both models in `crates/model/src/tests/markdown.rs` and compare titles, paragraphs, node counts and link locations. Cover intentional differences and malformed input in the grammar tests.
+
+### Verification
 
 Dependabot checks direct and transitive Cargo dependencies weekly. On a Cargo update PR, run `cargo vendor --locked vendor` in the development container and commit the refreshed `vendor/` directory on the same branch. CI builds that snapshot offline.
 
