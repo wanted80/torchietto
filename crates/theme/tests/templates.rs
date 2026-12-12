@@ -312,3 +312,82 @@ fn rendering_reports_the_failing_partial_and_expression() -> Result<(), String> 
     assert_eq!(error.detail, "missing asset 'logo'");
     Ok(())
 }
+
+#[test]
+fn unmatched_inner_markers_preserve_outer_styles_in_both_grammars() -> Result<(), String> {
+    use torchietto_model::markdown::extended;
+    use torchietto_theme::extended_markdown;
+
+    for (input, plain, html) in [
+        (
+            "**a 2*3 product**",
+            "a 2*3 product",
+            "<strong>a 2*3 product</strong>",
+        ),
+        (
+            "**Use *.rs as a wildcard**",
+            "Use *.rs as a wildcard",
+            "<strong>Use *.rs as a wildcard</strong>",
+        ),
+        (
+            "*Some ~~ in the middle*",
+            "Some ~~ in the middle",
+            "<em>Some ~~ in the middle</em>",
+        ),
+        ("~~about ~5 km~~", "about ~5 km", "<s>about ~5 km</s>"),
+        ("~~a *literal~~", "a *literal", "<s>a *literal</s>"),
+        ("*a **literal*", "a **literal", "<em>a **literal</em>"),
+        (
+            "***海** and coast*",
+            "海 and coast",
+            "<em><strong>海</strong> and coast</em>",
+        ),
+        (
+            "***sea* and coast**",
+            "sea and coast",
+            "<strong><em>sea</em> and coast</strong>",
+        ),
+        (
+            "**a *b *c****",
+            "a b c",
+            "<strong>a <em>b <em>c</em></em></strong>",
+        ),
+        (
+            "**a *b *c** d**",
+            "a b c d",
+            "<strong>a <em>b <em>c</em></em> d</strong>",
+        ),
+        ("*one***two**", "onetwo", "<em>one</em><strong>two</strong>"),
+        ("**a ~~b** c~~", "a ~~b c~~", "<strong>a ~~b</strong> c~~"),
+        ("**a *b***", "a b", "<strong>a <em>b</em></strong>"),
+        ("*a **b***", "a b", "<em>a <strong>b</strong></em>"),
+    ] {
+        let source = format!("# {input}\n\n{input}");
+        let mut original = Document::parse(&source)?;
+        let mut extended = extended::Document::parse(&source)?;
+        assert_eq!(original.take_title().as_deref(), Some(plain), "{input}");
+        assert_eq!(extended.take_title().as_deref(), Some(plain), "{input}");
+        assert_eq!(
+            original.first_paragraph().as_deref(),
+            Some(plain),
+            "{input}"
+        );
+        assert_eq!(
+            extended.first_paragraph().as_deref(),
+            Some(plain),
+            "{input}"
+        );
+        let expected = format!("<p>{html}</p>\n");
+        assert_eq!(
+            markdown(&original, "", "/", 0).as_str(),
+            expected,
+            "{input}"
+        );
+        assert_eq!(
+            extended_markdown(&extended, "", "/", 0).as_str(),
+            expected,
+            "{input}"
+        );
+    }
+    Ok(())
+}

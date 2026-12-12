@@ -536,3 +536,21 @@ fn nested_emphasis_preserves_metadata_links_code_and_heading_labels() {
         assert!(html.contains(expected), "{expected}");
     }
 }
+
+#[test]
+fn literal_markers_survive_in_page_metadata_and_body() {
+    let site = Site::journal();
+    site.write(
+        "content/pages/about/page.md",
+        "# **Use *.rs as a wildcard**\n\n**a 2*3 product**",
+    );
+    site.cli(&["build"]);
+    let html = site.read("public/about/index.html");
+    for expected in [
+        "<title>Use *.rs as a wildcard — Coastal Journal</title>",
+        r#"name="description" content="a 2*3 product""#,
+        "<p><strong>a 2*3 product</strong></p>",
+    ] {
+        assert!(html.contains(expected), "{expected}");
+    }
+}
