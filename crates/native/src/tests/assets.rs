@@ -3,16 +3,15 @@ use crate::workspace::TempDir;
 
 #[test]
 fn theme_diagnostics_preserve_messages_and_use_recognized_locations() {
-    for text in ["invalid theme", "layout.html:invalid line: unknown field"] {
-        let diagnostic = theme_diagnostic(text.into());
-        assert_eq!(diagnostic.message(), format!("site/theme/{text}"));
-        assert_eq!(diagnostic.location(), None);
-    }
     for (text, line) in [
         ("layout.html: unknown field", None),
         ("layout.html:5: unknown field", Some(5)),
     ] {
-        let diagnostic = theme_diagnostic(text.into());
+        let diagnostic = theme_diagnostic(torchietto_theme::TemplateError {
+            path: "layout.html".into(),
+            line,
+            detail: "unknown field".into(),
+        });
         assert_eq!(diagnostic.message(), format!("site/theme/{text}"));
         assert_eq!(
             diagnostic.location(),

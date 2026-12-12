@@ -29,6 +29,7 @@ jobs:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-26.04
     permissions:
+      contents: read
       pages: write
       id-token: write
     environment:
@@ -38,5 +39,16 @@ jobs:
       group: github-pages
       cancel-in-progress: false
     steps:
+      - name: Check that the tested commit is still at the tip of main
+        id: revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE: ${{ github.sha }}
+        run: |
+          head_sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+          if [[ "$CANDIDATE" == "$head_sha" ]]; then
+            echo "current=true" >> "$GITHUB_OUTPUT"
+          fi
       - id: deploy
+        if: steps.revision.outputs.current == 'true'
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

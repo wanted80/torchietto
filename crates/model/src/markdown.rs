@@ -1,8 +1,15 @@
 //! The original Markdown model. See [extended] for the grammar used by the publisher.
 pub mod extended;
+mod inline;
+mod styles;
+mod walk;
+use inline::{Grammar, Step};
+use walk::{Target, count, plain_text};
 #[cfg(test)]
 #[path = "tests/markdown.rs"]
 mod tests;
+use crate::SourceError;
+use alloc::string::ToString;
 use alloc::{format, string::String, vec::Vec};
 
 /// A parsed Markdown document in source order.
@@ -49,28 +56,17 @@ pub enum Inline {
     },
 }
 
-fn plain_text(nodes: &[Inline]) -> String {
-    fn append(nodes: &[Inline], out: &mut String) {
-        for node in nodes {
-            match node {
-                Inline::Text(s) | Inline::Code(s) => out.push_str(s),
-                Inline::Emphasis(v)
-                | Inline::Strong(v)
-                | Inline::Strike(v)
-                | Inline::Link { label: v, .. } => append(v, out),
-            }
-        }
+fn normalize_source(source: &str) -> Result<String, SourceError> {
+    if source.trim().is_empty() {
+        return Err(SourceError {
+            line: None,
+            detail: "Markdown must contain text".into(),
+        });
     }
-    let mut text = String::new();
-    append(nodes, &mut text);
-    text.split_whitespace().collect::<Vec<_>>().join(" ")
-}
-
-fn normalize_source(source: &str) -> String {
-    source.replace("\r\n", "\n").replace(
+    Ok(source.replace("\r\n", "\n").replace(
         ['\r', '\x0b', '\x0c', '\u{85}', '\u{2028}', '\u{2029}'],
         "\n",
-    )
+    ))
 }
 
 fn fence(s: &str) -> Option<&str> {
@@ -86,11 +82,11 @@ fn heading(s: &str) -> Option<(u8, &str)> {
     ((1..=3).contains(&n) && s[n..].starts_with([' ', '\t']))
         .then(|| (n as u8, s[n..].trim_start_matches([' ', '\t'])))
 }
-fn advance_heading(previous: &mut u8, level: u8, line: usize) -> Result<(), String> {
+fn advance_heading(previous: &mut u8, level: u8, line: usize) -> Result<(), SourceError> {
     if level > *previous + 1 {
-        return Err(format!(
-            "line {line}: heading skips level {}",
-            *previous + 1
+        return Err(SourceError::at(
+            line,
+            format!("heading skips level {}", *previous + 1),
         ));
     }
     *previous = level;
@@ -117,10 +113,12 @@ impl Document {
     }
     /// Parse a body following a header and retain line numbers in the complete source file.
     pub fn parse_after(source: &str, header_lines: usize) -> Result<Self, String> {
-        if source.trim().is_empty() {
-            return Err("Markdown must contain text".into());
-        }
-        let source = normalize_source(source);
+        Self::parse_detailed(source, header_lines).map_err(|error| error.to_string())
+    }
+
+    /// Parse a body and retain a structured error relative to the complete file.
+    pub fn parse_detailed(source: &str, header_lines: usize) -> Result<Self, SourceError> {
+        let source = normalize_source(source)?;
         let lines: Vec<_> = source.split('\n').collect();
         let (mut i, mut previous) = (0, 0);
         let mut blocks = Vec::new();
@@ -135,7 +133,7 @@ impl Document {
                     .iter()
                     .position(|l| fence(l) == Some(""))
                     .ok_or_else(|| {
-                        format!("line {}: unclosed code fence", header_lines + start + 1)
+                        SourceError::at(header_lines + start + 1, "unclosed code fence")
                     })?
                     + i;
                 let code = lines[i..end].join("\n");
@@ -201,19 +199,6 @@ impl Document {
     }
     /// Count blocks, list items and inline nodes, including nested content.
     pub fn node_count(&self) -> usize {
-        fn count(ns: &[Inline]) -> usize {
-            ns.iter()
-                .map(|n| {
-                    1 + match n {
-                        Inline::Emphasis(v)
-                        | Inline::Strike(v)
-                        | Inline::Strong(v)
-                        | Inline::Link { label: v, .. } => count(v),
-                        _ => 0,
-                    }
-                })
-                .sum()
-        }
         self.blocks
             .iter()
             .map(|b| {
@@ -227,29 +212,15 @@ impl Document {
     }
     /// Collect link destinations and their one-based source lines in document order.
     pub fn links(&self) -> Vec<(&str, usize)> {
-        fn visit<'a>(nodes: &'a [Inline], out: &mut Vec<(&'a str, usize)>) {
-            for n in nodes {
-                match n {
-                    Inline::Link {
-                        label,
-                        target,
-                        line,
-                    } => {
-                        out.push((target, *line));
-                        visit(label, out)
-                    }
-                    Inline::Emphasis(v) | Inline::Strong(v) | Inline::Strike(v) => visit(v, out),
-                    _ => {}
-                }
-            }
-        }
         let mut out = Vec::new();
         for b in &self.blocks {
             match b {
-                Block::Paragraph(v) | Block::Heading(_, v) => visit(v, &mut out),
+                Block::Paragraph(v) | Block::Heading(_, v) => {
+                    walk::targets(v, Target::Link, &mut out)
+                }
                 Block::List(_, items) => {
                     for v in items {
-                        visit(v, &mut out)
+                        walk::targets(v, Target::Link, &mut out)
                     }
                 }
                 _ => {}
@@ -322,112 +293,90 @@ fn legacy_link_target(input: &str) -> Option<(&str, &str)> {
     let end = input.find([')', '\n'])?;
     (end > 0 && input.as_bytes()[end] == b')').then(|| (&input[..end], &input[end + 1..]))
 }
-fn style_end(tail: &str, delim: &str) -> Option<usize> {
-    let mut pos = 0;
-    while pos < tail.len() {
-        let n = tail[pos..].find([delim.as_bytes()[0] as char, '`', '['])?;
-        pos += n;
-        if tail[pos..].starts_with(delim)
-            && pos > 0
-            && (delim == "~~" || !tail[..pos].ends_with(char::is_whitespace))
-        {
-            return Some(pos);
-        }
-        match tail.as_bytes()[pos] {
-            b'`' => {
-                pos += 1;
-                if let Some(n) = code_end(&tail[pos..]) {
-                    pos += n + 1
-                }
+fn style_pairs(source: &str) -> styles::Pairs {
+    let mut skip_until = 0;
+    styles::pairs(source, |pos| {
+        if source.as_bytes()[pos] == b'[' && pos >= skip_until && !source[..pos].ends_with('!') {
+            let tail = &source[pos + 1..];
+            if let Some((label, target)) = link_bounds(tail) {
+                return label.len() + target.len() + 4;
             }
-            b'[' => {
-                let image = tail[..pos].ends_with('!');
-                pos += 1;
-                if !image && let Some((label, target)) = link_bounds(&tail[pos..]) {
-                    pos += label.len() + target.len() + 3
-                }
-            }
-            _ => pos += 1,
+            skip_until = pos + 1 + tail.find([']', '\n']).unwrap_or(tail.len());
         }
-    }
-    None
+        1
+    })
 }
-fn inlines(s: &str, mut line: usize, depth: usize) -> Result<Vec<Inline>, String> {
-    if depth > 16 {
-        return Err(format!("line {line}: inline nesting exceeds 16 levels"));
+struct Original<'a> {
+    source: &'a str,
+    skip_until: usize,
+}
+
+impl Grammar for Original<'_> {
+    type Node = Inline;
+
+    fn text(value: String) -> Inline {
+        Inline::Text(value)
     }
-    let mut out = Vec::new();
-    // Forward parsing skips complete code spans and links. After an unsuccessful
-    // search the same suffix cannot supply a closer for a later opening marker.
-    let mut exhausted_styles = [false; 3];
-    let mut skip_brackets_until = 0;
-    let (mut plain, mut pos) = (0, 0);
-    while let Some(off) = s[pos..].find(['`', '[', '*', '~']) {
-        let i = pos + off;
-        line += s[pos..i].bytes().filter(|b| *b == b'\n').count();
-        let rest = &s[i..];
-        let mut matched = None;
-        if let Some(tail) = rest.strip_prefix('`')
-            && let Some(n) = code_end(tail)
-        {
-            matched = Some((n + 2, Inline::Code(tail[..n].into())))
-        } else if let Some(tail) = rest.strip_prefix('[')
-            && i >= skip_brackets_until
-            && !s[..i].ends_with('!')
-        {
-            let Some((label, target)) = link_bounds(tail) else {
-                skip_brackets_until = i + 1 + tail.find([']', '\n']).unwrap_or(tail.len());
-                pos = i + 1;
-                continue;
-            };
-            if label.trim().is_empty() || !valid_target(target) {
-                return Err(format!("line {line}: invalid Markdown link '{target}'"));
-            }
-            matched = Some((
-                label.len() + target.len() + 4,
-                Inline::Link {
-                    label: inlines(label, line, depth + 1)?,
-                    target: target.into(),
-                    line,
-                },
+    fn code(value: String) -> Inline {
+        Inline::Code(value)
+    }
+    fn styled(
+        &mut self,
+        style: styles::Style,
+        body: &str,
+        line: usize,
+        depth: usize,
+    ) -> Result<Inline, SourceError> {
+        let inner = inlines(body, line, depth)?;
+        Ok(match style {
+            styles::Style::Strong => Inline::Strong(inner),
+            styles::Style::Strike => Inline::Strike(inner),
+            styles::Style::Emphasis => Inline::Emphasis(inner),
+        })
+    }
+
+    fn special(
+        &mut self,
+        pos: usize,
+        line: usize,
+        depth: usize,
+        _: &str,
+    ) -> Result<Step<Inline>, SourceError> {
+        let source = self.source;
+        if source.as_bytes()[pos] != b'[' || pos < self.skip_until || source[..pos].ends_with('!') {
+            return Ok(Step::Literal(1));
+        }
+        let tail = &source[pos + 1..];
+        let Some((label, target)) = link_bounds(tail) else {
+            self.skip_until = pos + 1 + tail.find([']', '\n']).unwrap_or(tail.len());
+            return Ok(Step::Literal(1));
+        };
+        if label.trim().is_empty() || !valid_target(target) {
+            return Err(SourceError::at(
+                line,
+                format!("invalid Markdown link '{target}'"),
             ));
-        } else {
-            for (index, d) in ["**", "~~", "*"].into_iter().enumerate() {
-                if !exhausted_styles[index]
-                    && let Some(tail) = rest.strip_prefix(d)
-                    && (d == "~~" || !tail.starts_with(char::is_whitespace))
-                {
-                    let Some(n) = style_end(tail, d) else {
-                        exhausted_styles[index] = true;
-                        continue;
-                    };
-                    let inner = inlines(&tail[..n], line, depth + 1)?;
-                    matched = Some((
-                        n + 2 * d.len(),
-                        match d {
-                            "**" => Inline::Strong(inner),
-                            "~~" => Inline::Strike(inner),
-                            _ => Inline::Emphasis(inner),
-                        },
-                    ));
-                    break;
-                }
-            }
         }
-        if let Some((len, node)) = matched {
-            if plain < i {
-                out.push(Inline::Text(s[plain..i].into()))
-            }
-            out.push(node);
-            pos = i + len;
-            plain = pos;
-            line += s[i..pos].bytes().filter(|b| *b == b'\n').count()
-        } else {
-            pos = i + 1
-        }
+        Ok(Step::Emit(
+            label.len() + target.len() + 4,
+            Inline::Link {
+                label: inlines(label, line, depth + 1)?,
+                target: target.into(),
+                line,
+            },
+        ))
     }
-    if plain < s.len() {
-        out.push(Inline::Text(s[plain..].into()))
-    }
-    Ok(out)
+}
+
+fn inlines(source: &str, line: usize, depth: usize) -> Result<Vec<Inline>, SourceError> {
+    inline::scan(
+        source,
+        line,
+        depth,
+        style_pairs(source),
+        Original {
+            source,
+            skip_until: 0,
+        },
+    )
 }

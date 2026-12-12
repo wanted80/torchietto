@@ -5,13 +5,15 @@ use std::fs;
 fn heading_menu_links_to_body_headings_on_detail_pages() {
     let site = Site::journal();
     let source = format!("{ARTICLE}/article.md");
-    let body = "# Marée & **tide**\n\n## [North](/about/)\n\n> ### Marée & *tide*\n\n# Marée & tide 2\n\n# 🌊\n\n# ![](cover.webp)";
+    let body = "# Marée & **tide**\n\n## [North](/about/)\n\n> ### Marée & *tide*\n\n# Marée & tide 2\n\n# 🌊\n\n# ☀️\n\n# ❤️\n\n# ![](cover.webp)";
     let sections = [
         ("marée-tide", "Marée &amp; tide"),
         ("north", "North"),
         ("marée-tide--2", "Marée &amp; tide"),
         ("marée-tide-2", "Marée &amp; tide 2"),
         ("_1f30a", "🌊"),
+        ("_2600_fe0f", "☀️"),
+        ("_2764_fe0f", "❤️"),
     ];
     let article = "public/articles/tide-tables/index.html";
     let menu = "class=\"heading-menu\"";
@@ -463,4 +465,128 @@ fn validates_quoted_image_candidates_in_the_declaring_stylesheet() {
         r#".card { background: -webkit-image-set("\61 rt.svg" 1x, "art\.svg" 2x) }"#,
     );
     site.cli(&["validate"]);
+}
+
+#[test]
+fn internal_links_and_images_cannot_hide_empty_path_segments() {
+    let site = Site::journal();
+    site.write("content/pages/about/files/café.svg", "<svg/>");
+    let source = "content/pages/about/page.md";
+    site.write_body(
+        source,
+        "![Pier](files/caf%C3%A9.svg?url=https://example.net)",
+    );
+    site.cli(&["build"]);
+    let public = site.root().join("public");
+    let before = snapshot(&public);
+    for md in [
+        "![Pier](files//caf%C3%A9.svg)",
+        "[Pier](/about/files//café.svg)",
+        "[Pier](https://example.org/notes/about/files//café.svg)",
+    ] {
+        site.write_body(source, md);
+        let err = site.error(&["build"]);
+        assert!(
+            err.contains(source) && err.contains("empty internal path segment"),
+            "{err}"
+        );
+        assert_eq!(snapshot(&public), before);
+    }
+}
+
+#[test]
+fn profile_handles_belong_in_paths_and_credentials_are_still_rejected() {
+    let site = Site::journal();
+    for (host, icon) in [
+        ("mastodon.social", "mastodon"),
+        ("www.youtube.com", "youtube"),
+    ] {
+        let url = format!("https://{host}/@coast");
+        site.set_toml(
+            "site/config.toml",
+            "profiles",
+            &format!("[{{url='{url}', icon='{icon}'}}]"),
+        );
+        site.cli(&["build"]);
+        assert!(site.read("public/index.html").contains(&url));
+    }
+    site.set_toml(
+        "site/config.toml",
+        "profiles",
+        "[{url='https://coast@example.com/@coast', icon='mastodon'}]",
+    );
+    assert!(site.error(&["validate"]).contains("invalid HTTPS URL"));
+}
+
+#[test]
+fn nested_emphasis_preserves_metadata_links_code_and_heading_labels() {
+    let site = Site::journal();
+    site.write("content/pages/about/page.md","# *About **our** coast*\n\n**Wind *and* tide** near [home](/).\n\n## ***Readings***\n\n*See **[logs](/)** and `*`*");
+    site.cli(&["build"]);
+    let html = site.read("public/about/index.html");
+    for expected in [
+        "About our coast",
+        "Wind and tide near home.",
+        "<strong>Wind <em>and</em> tide</strong>",
+        "<strong><em>Readings</em></strong>",
+        "page-about--readings",
+        "<em>See <strong><a",
+        "<code>*</code></em>",
+    ] {
+        assert!(html.contains(expected), "{expected}");
+    }
+}
+
+#[test]
+fn literal_markers_survive_in_page_metadata_and_body() {
+    let site = Site::journal();
+    site.write(
+        "content/pages/about/page.md",
+        "# **Use *.rs as a wildcard**\n\n**a 2*3 product**",
+    );
+    site.cli(&["build"]);
+    let html = site.read("public/about/index.html");
+    for expected in [
+        "<title>Use *.rs as a wildcard — Coastal Journal</title>",
+        r#"name="description" content="a 2*3 product""#,
+        "<p><strong>a 2*3 product</strong></p>",
+    ] {
+        assert!(html.contains(expected), "{expected}");
+    }
+}
+
+#[test]
+fn absolute_links_only_apply_publication_rules_inside_the_deployment() {
+    let site = Site::journal();
+    let source = "content/pages/about/page.md";
+    for path in [
+        "/archive/https://other.example/a",
+        "/notes-archive/one//two",
+        "/archive//../notes/other//app",
+    ] {
+        let url = format!("https://example.org{path}");
+        site.write_body(source, &format!("[Archive]({url})"));
+        site.cli(&["build"]);
+        assert!(
+            site.read("public/about/index.html")
+                .contains(&format!(r#"href="{url}""#))
+        );
+    }
+
+    let public = site.root().join("public");
+    let before = snapshot(&public);
+    for (path, message) in [
+        ("/notes/about//", "empty internal path segment"),
+        ("/%6eotes/about//", "empty internal path segment"),
+        ("/archive/../notes/about//", "empty internal path segment"),
+        ("/notes/%2e%2e/archive", "traverses above root"),
+        ("/%6eotes/../archive", "traverses above root"),
+        ("/archive/%2f", "invalid path segment"),
+        ("/archive/../notes/missing/", "unresolved internal link"),
+    ] {
+        site.write_body(source, &format!("[Link](https://example.org{path})"));
+        let error = site.error(&["build"]);
+        assert!(error.contains(message), "{path}: {error}");
+        assert_eq!(snapshot(&public), before);
+    }
 }

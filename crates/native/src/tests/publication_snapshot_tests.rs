@@ -1,4 +1,6 @@
+use super::activation::publish_locked;
 use super::*;
+use std::{fs, mem::DropGuard};
 #[test]
 fn modified_asset_cancels_staging_and_keeps_published_files()
 -> std::result::Result<(), Box<dyn std::error::Error>> {
@@ -7,7 +9,7 @@ fn modified_asset_cancels_staging_and_keeps_published_files()
     let _cleanup = DropGuard::new(&root, |p| {
         let _ = fs::remove_dir_all(p);
     });
-    crate::init(&root)?;
+    crate::authoring::init(&root)?;
     let asset = root.join("site/assets/message.txt");
     fs::create_dir(root.join("site/assets"))?;
     fs::write(&asset, "previous")?;

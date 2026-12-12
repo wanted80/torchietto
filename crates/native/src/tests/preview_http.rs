@@ -117,7 +117,7 @@ fn missing_fallback_page_is_reported_as_a_snapshot_error() -> io::Result<()> {
     preview.state.lock().expect("valid test fixture").site = Arc::new(
         crate::preview::snapshot::Snapshot::from_files(
             String::new(),
-            Default::default(),
+            [],
             Ok((
                 std::fs::File::create(temp.path.join("empty"))?,
                 "empty".into(),

@@ -399,3 +399,158 @@ fn preview_disallows_machine_output_and_validates_repeated_hosts() {
         .contains("invalid preview option")
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn non_utf8_arguments_report_usage_errors() -> Result<(), Box<dyn std::error::Error>> {
+    use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
+    let site = Site::empty();
+    for json in [true, false] {
+        let mut command = Command::new(BIN);
+        command
+            .current_dir(site.root())
+            .args(["new", "page"])
+            .arg(OsStr::from_bytes(b"caf\xff"));
+        if json {
+            command.arg("--json");
+        }
+        let output = command.output()?;
+        assert_eq!(output.status.code(), Some(2));
+        if json {
+            let response = torchietto_model::json::parse(std::str::from_utf8(&output.stdout)?)?;
+            assert_eq!(
+                response.get("error")?.get("code")?.text()?,
+                "cli.invalid_arguments"
+            );
+        } else {
+            assert!(String::from_utf8_lossy(&output.stderr).contains("UTF-8"));
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn advertised_slug_constraints_apply_before_writing_drafts()
+-> Result<(), Box<dyn std::error::Error>> {
+    let site = Site::empty();
+    site.cli(&["init"]);
+    let content = site.cli(&["inspect", "content"]);
+    let slug = content.get("slug")?;
+    let limit = slug.get("max_length")?.natural()?;
+    assert_eq!(limit, 255);
+    let reserved = slug.get("reserved")?.list()?;
+    for name in [
+        "articles",
+        "con",
+        "aux",
+        "lpt9",
+        "com1",
+        &"a".repeat(limit + 1),
+    ] {
+        assert!(name.len() > limit || reserved.contains(&name.into()));
+        site.expect_status(&["new", "page", name], 2);
+    }
+    assert!(snapshot(&site.root().join("content/pages")).is_empty());
+    let limits = content.get("limits")?;
+    assert_eq!(limits.get("articles")?.natural()?, 1000);
+    let chars = limits.get("title_characters")?.natural()?;
+    let name = format!("{}-end", "a".repeat(chars - 1));
+    site.cli(&["new", "page", &name]);
+    let path = format!("content/pages/{name}/page.md");
+    let draft = site.read(&path);
+    let heading = draft
+        .split_once("\n+++\n")
+        .expect("draft front matter")
+        .1
+        .lines()
+        .find_map(|line| line.strip_prefix("# "))
+        .expect("draft title");
+    assert_eq!(heading.len(), chars - 1);
+    assert_eq!(heading, heading.trim());
+    site.write(&path, draft + "A finished page.");
+    site.cli(&["validate"]);
+    Ok(())
+}
+
+#[test]
+fn json_errors_retain_source_locations_and_messages() -> Result<(), Box<dyn std::error::Error>> {
+    for (path, source, line, detail) in [
+        (
+            "site/theme/templates/page.html",
+            "ok\n{{unclosed",
+            2,
+            "unterminated placeholder",
+        ),
+        (
+            "site/theme/templates/page.html",
+            "ok\n\n{{bad}}",
+            3,
+            "unknown root field 'bad'",
+        ),
+        (
+            "content/pages/about/page.md",
+            "# Title\n\n### Skip",
+            3,
+            "heading skips level 2",
+        ),
+    ] {
+        let site = Site::journal();
+        site.write(path, source);
+        let response = site.expect_status(&["validate"], 1);
+        let error = response.get("error")?;
+        assert_eq!(error.get("path")?.text()?, path);
+        assert_eq!(error.get("line")?.natural()?, line);
+        assert_eq!(error.get("detail")?.text()?, detail);
+        assert!(error.get("message")?.text()?.contains(detail));
+    }
+    Ok(())
+}
+
+#[test]
+fn json_formatted_errors_distinguish_front_matter_and_nested_assets()
+-> Result<(), Box<dyn std::error::Error>> {
+    let site = Site::journal();
+    let source = format!("{ARTICLE}/article.md");
+    let original = site.read(&source);
+    site.write(
+        &source,
+        "+++\r\ntags = [\r\n'é',\r\n42]\r\n+++\r\n# Title\r\n\r\nBody",
+    );
+    let response = site.expect_status(&["validate"], 1);
+    let error = response.get("error")?;
+    assert_eq!(error.get("path")?.text()?, source);
+    assert_eq!(error.get("line")?.natural()?, 4);
+    assert_eq!(error.get("detail")?.text()?, "expected a string in tags");
+    site.write(&source, original);
+    let cover = format!("{ARTICLE}/cover.webp");
+    site.write(&cover, "bad data");
+    let response = site.expect_status(&["validate"], 1);
+    let error = response.get("error")?;
+    assert!(
+        error
+            .get("path")?
+            .text()?
+            .replace('\\', "/")
+            .ends_with(&cover)
+    );
+    assert!(error.get("line").is_err());
+    assert!(error.get("message")?.text()?.contains(&source));
+    Ok(())
+}
+
+#[test]
+fn json_points_to_the_template_when_layout_expansion_invalidates_the_head()
+-> Result<(), Box<dyn std::error::Error>> {
+    let site = Site::journal();
+    let path = "site/theme/layout.html";
+    site.write(
+        path,
+        "<head>{{site.title}}\n{{head}}</head><body>{{body}}</body>",
+    );
+    let response = site.expect_status(&["build"], 1);
+    let error = response.get("error")?;
+    assert_eq!(error.get("path")?.text()?, path);
+    assert_eq!(error.get("line")?.natural()?, 2);
+    assert!(error.get("detail")?.text()?.contains("inside <head>"));
+    Ok(())
+}

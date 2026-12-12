@@ -9,25 +9,25 @@ fn incomplete_inline_markers_remain_literal() {
         );
     }
     for tail in ["x`", "![a]", "[incomplete", "*"] {
-        assert_eq!(
-            InlineSpans::new(tail, &references).style_end(tail, "**"),
-            None,
-            "{tail}"
+        let source = format!("**{tail}");
+        assert!(
+            InlineSpans::new(&source, &references)
+                .style_pairs(&source)
+                .is_empty()
         );
     }
-    let escaped = r"an escaped \* followed by a closer*";
-    assert_eq!(
-        InlineSpans::new(escaped, &references).style_end(escaped, "*"),
-        Some(34)
-    );
-    let tail = "[Outer [inner*";
-    assert_eq!(
-        InlineSpans::new(tail, &references).style_end(tail, "*"),
-        tail.rfind('*')
-    );
+    for source in [
+        r"*an escaped \* followed by a closer*",
+        "*[Outer [inner*",
+        r"*one ! two \x*",
+        "*[a [b*",
+    ] {
+        let pairs = InlineSpans::new(source, &references).style_pairs(source);
+        assert_eq!(pairs.get(&0).map(|p| p.1), source.rfind('*'));
+    }
     assert!(
         inlines("nested", 3, 17, &references, &mut 100)
-            .is_err_and(|error| error.contains("line 3: inline nesting"))
+            .is_err_and(|error| error.line == Some(3) && error.detail.contains("inline nesting"))
     );
 }
 
@@ -193,7 +193,7 @@ fn parses_source_blocks_and_rejects_an_invalid_target_at_each_boundary() -> Resu
 }
 
 #[test]
-fn an_unmatched_style_opener_remains_text_after_a_complete_span() -> Result<(), String> {
+fn an_unmatched_style_opener_remains_text_after_a_complete_span() -> Result<(), SourceError> {
     let nodes = inlines(
         "**first** tail *unfinished",
         1,

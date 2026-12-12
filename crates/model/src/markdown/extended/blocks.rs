@@ -1,8 +1,19 @@
+//! Read blocks before parsing inline spans. Each iteration consumes at least
+//! one original line. A fence takes precedence over all syntax in its body.
+//! Rules precede headings, quotes, lists and definitions. A table can start
+//! in a paragraph, so test for its header before appending each fallback line.
+//! Keep `interrupt` in sync with the constructs that can end a paragraph.
+//!
+//! Nested lists and quotes retain source line numbers and share heading and
+//! reference state. The first definition wins, including for earlier links.
+//! The parent advances past a whole group before descending. Nesting is
+//! capped at 16, independently of the inline limit.
 use super::super::{advance_heading, fence, heading, rule};
 use super::{
     Alignment, Block, Document, Inline, List, ListItem, Reference, References, Table, code_end,
     definition, inlines,
 };
+use crate::SourceError;
 use alloc::{format, string::String, vec, vec::Vec};
 
 #[derive(Clone, Copy)]
@@ -107,7 +118,7 @@ pub(super) fn parse(
     source: &str,
     header_lines: usize,
     remaining: &mut usize,
-) -> Result<Document, String> {
+) -> Result<Document, SourceError> {
     let lines = source
         .split('\n')
         .enumerate()
@@ -131,7 +142,7 @@ fn finish(
     source: Vec<SourceBlock<'_>>,
     references: &References<'_>,
     remaining: &mut usize,
-) -> Result<Vec<Block>, String> {
+) -> Result<Vec<Block>, SourceError> {
     source
         .into_iter()
         .map(|block| {
@@ -157,7 +168,7 @@ fn finish(
                                 blocks: finish(item.blocks, references, remaining)?,
                             })
                         })
-                        .collect::<Result<_, String>>()?;
+                        .collect::<Result<_, SourceError>>()?;
                     Block::List(List {
                         start,
                         tight,
@@ -249,13 +260,13 @@ fn read_blocks<'a>(
     lines: &[Line<'a>],
     state: &mut ParseState<'a>,
     depth: usize,
-) -> Result<Vec<SourceBlock<'a>>, String> {
+) -> Result<Vec<SourceBlock<'a>>, SourceError> {
     if depth > 16
         && let Some(line) = lines.first()
     {
-        return Err(format!(
-            "line {}: block nesting exceeds 16 levels",
-            line.number
+        return Err(SourceError::at(
+            line.number,
+            "block nesting exceeds 16 levels",
         ));
     }
     let mut cursor = 0;
@@ -271,7 +282,7 @@ fn read_blocks<'a>(
                 .iter()
                 .position(|line| line.unindented().and_then(fence) == Some(""))
                 .map(|offset| cursor + 1 + offset)
-                .ok_or_else(|| format!("line {}: unclosed code fence", line.number))?;
+                .ok_or_else(|| SourceError::at(line.number, "unclosed code fence"))?;
             let code = join_lines(&lines[cursor + 1..end]);
             cursor = end + 1;
             SourceBlock::Code(lang, code)
@@ -294,9 +305,9 @@ fn read_blocks<'a>(
         } else if let Some((label, target)) = definition(line.text, line.padding) {
             let Reference { target: url, .. } = target;
             if !super::valid_target(url) {
-                return Err(format!(
-                    "line {}: invalid Markdown reference target '{url}'",
-                    line.number
+                return Err(SourceError::at(
+                    line.number,
+                    format!("invalid Markdown reference target '{url}'"),
                 ));
             }
             state.references.entry(label).or_insert(target);
@@ -329,7 +340,7 @@ fn read_list<'a>(
     first: Marker<'a>,
     state: &mut ParseState<'a>,
     depth: usize,
-) -> Result<SourceBlock<'a>, String> {
+) -> Result<SourceBlock<'a>, SourceError> {
     let sibling = |line: &Line<'a>| {
         marker(*line)
             .filter(|m| m.indent == first.indent && m.start.is_some() == first.start.is_some())
@@ -425,7 +436,7 @@ fn alignment(text: &str) -> Option<Alignment> {
 fn read_table<'a>(
     lines: &[Line<'a>],
     cursor: &mut usize,
-) -> Result<Option<SourceBlock<'a>>, String> {
+) -> Result<Option<SourceBlock<'a>>, SourceError> {
     let head = lines[*cursor];
     let Some(&separator) = lines.get(*cursor + 1) else {
         return Ok(None);
@@ -459,11 +470,13 @@ fn read_table<'a>(
             break;
         }
         if row.cells.len() > alignments.len() {
-            return Err(format!(
-                "line {}: table row has {} cells, expected at most {}",
+            return Err(SourceError::at(
                 line.number,
-                row.cells.len(),
-                alignments.len(),
+                format!(
+                    "table row has {} cells, expected at most {}",
+                    row.cells.len(),
+                    alignments.len()
+                ),
             ));
         }
         rows.push(row.cells);

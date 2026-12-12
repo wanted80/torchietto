@@ -19,6 +19,7 @@ fn focused_tests_detect_application_regressions() -> std::io::Result<()> {
         "demo/content",
         "demo/site",
         ".github",
+        "examples",
         ".devcontainer",
         ".cargo",
         "vendor",
@@ -35,7 +36,7 @@ fn focused_tests_detect_application_regressions() -> std::io::Result<()> {
     let mut cases = vec![
         (
             cli,
-            "crates/native/src/lib.rs",
+            "crates/native/src/authoring.rs",
             "skipped.push(k.into())",
             "created.push(k.into())",
             "cli::terminal_workflow_and_usage_errors",
@@ -49,14 +50,14 @@ fn focused_tests_detect_application_regressions() -> std::io::Result<()> {
         ),
         (
             cli,
-            "crates/native/src/lib.rs",
+            "crates/native/src/cli/arguments.rs",
             "effective = true",
             "effective = false",
             "inspection_and_theme_inheritance",
         ),
         (
             cli,
-            "crates/native/src/lib.rs",
+            "crates/native/src/cli/dispatch.rs",
             r#"format!("site/theme/{key}")"#,
             r#"format!("site/{key}")"#,
             "inspection_and_theme_inheritance",
@@ -70,10 +71,10 @@ fn focused_tests_detect_application_regressions() -> std::io::Result<()> {
         ),
         (
             native,
-            "crates/native/src/lib.rs",
+            "crates/native/src/authoring.rs",
             "let _ = fs::remove_dir_all(p);",
             "let _ = p;",
-            "tests::interrupted_markdown_draft_rolls_back_the_directory",
+            "cli::tests::interrupted_markdown_draft_rolls_back_the_directory",
         ),
         (
             cli,
@@ -126,7 +127,7 @@ fn focused_tests_detect_application_regressions() -> std::io::Result<()> {
         ),
         (
             native,
-            "crates/native/src/publication.rs",
+            "crates/native/src/publication/activation.rs",
             "at(backup, rename(backup, output))?",
             "let _ = backup;",
             "publication::tests::failed_activation_restores_previous_publication",
@@ -147,7 +148,7 @@ fn focused_tests_detect_application_regressions() -> std::io::Result<()> {
         ),
         (
             cli,
-            "crates/native/src/publication.rs",
+            "crates/native/src/publication/validation.rs",
             "crate::unicode_path::comparison_key(component_path)",
             "component_path.to_lowercase()",
             "regressions::rejects_canonically_equivalent_routes_and_asset_directories",
@@ -182,13 +183,15 @@ fn focused_tests_detect_application_regressions() -> std::io::Result<()> {
         ),
     ];
     if cfg!(unix) {
-        cases.push((
-            &["--test", "release"],
-            ".github/workflows/pages.yml",
-            r#""$CANDIDATE" == "$head_sha""#,
-            r#""$CANDIDATE" != "$head_sha""#,
-            "pages_deploys_only_the_current_successful_revision",
-        ));
+        for workflow in [".github/workflows/pages.yml", "examples/github-pages.yml"] {
+            cases.push((
+                &["--test", "release"],
+                workflow,
+                r#""$CANDIDATE" == "$head_sha""#,
+                r#""$CANDIDATE" != "$head_sha""#,
+                "pages_deploys_only_the_current_successful_revision",
+            ));
+        }
     }
     for (suite, file, before, replacement, test) in cases {
         let path = root.join(file);

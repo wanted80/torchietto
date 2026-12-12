@@ -20,14 +20,22 @@ class PreviewReload(BrowserCase):
                 '<rect width="32" height="24"/></svg>',
                 encoding="utf-8",
             )
+            (about / "files").mkdir()
+            (about / "files/café.svg").write_bytes((about / "harbor.SVG").read_bytes())
             with (about / "page.md").open("a", encoding="utf-8") as source:
-                source.write("\n\n![Harbor chart](harbor.SVG)\n")
+                source.write("\n\n![Harbor chart](harbor.SVG)\n\n![Pier](files/caf%C3%A9.svg)\n")
             with preview_server(self.binary, root) as base, self.browser.new_context() as context:
                 page = context.new_page()
                 page.goto(base + "about/")
                 image = page.get_by_role("img", name="Harbor chart", exact=True)
                 expect(image).to_have_attribute("src", "/notes/about/harbor.SVG")
                 self.assertEqual(image.evaluate("img => img.naturalWidth"), 32)
+                pier = page.get_by_role("img", name="Pier", exact=True)
+                self.assertEqual(pier.evaluate("img => img.naturalWidth"), 32)
+                source = about / "page.md"
+                source.write_text(source.read_text(encoding="utf-8").replace("files/", "files//"), encoding="utf-8")
+                expect(page.get_by_role("alert")).to_contain_text("empty internal path segment")
+                self.assertEqual(pier.evaluate("img => img.naturalWidth"), 32)
 
     def test_private_preview_recovers_and_tracks_the_deployment_path(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -66,3 +74,27 @@ class PreviewReload(BrowserCase):
                 expect(page).to_have_url(base.removesuffix("notes/") + "notebook/about/?draft=1#heading")
                 expect(page.locator("main h1")).to_have_text("Repaired page")
                 self.assertFalse((root / "public").exists())
+
+    def test_long_heading_menu_preserves_deep_links_without_javascript(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            create_site(self.binary, root)
+            cfg = root / "site/config.toml"
+            cfg.write_text('heading_menu = "right"\n' + cfg.read_text(encoding="utf-8"), encoding="utf-8")
+            sections = "\n\n".join(f"## Station {i}\n\nReading {i}." for i in range(300))
+            (root / "content/pages/about/page.md").write_text(
+                "# *Our **coast***\n\n**Wind *and* tide**.\n\n" + sections + "\n\n## ☀️\n\n## ❤️",
+                encoding="utf-8",
+            )
+            with preview_server(self.binary, root) as base, self.browser.new_context(
+                java_script_enabled=False, viewport={"width": 1600, "height": 900}
+            ) as context:
+                page = context.new_page()
+                page.goto(base + "about/#page-about--station-270")
+                expect(page.locator("main h1")).to_have_text("Our coast")
+                expect(page.locator('meta[name="description"]')).to_have_attribute("content", "Wind and tide.")
+                expect(page.locator(".heading-menu a")).to_have_count(302)
+                expect(page.locator("#page-about--station-270")).to_be_in_viewport()
+                page.locator('.heading-menu a[href="#page-about--_2600_fe0f"]').click()
+                expect(page.locator("#page-about--_2600_fe0f")).to_be_in_viewport()
+                expect(page.locator("#page-about--_2764_fe0f")).to_have_text("❤️")

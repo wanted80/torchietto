@@ -49,6 +49,7 @@ struct Preview {
 }
 
 fn stamp(root: &Path) -> Result<u64> {
+    crate::catalog::collections(root)?;
     let mut h = DefaultHasher::new();
     for name in [
         "content/pages",

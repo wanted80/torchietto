@@ -1,7 +1,8 @@
 //! Decode site settings and Markdown front matter from TOML with source positions.
-type Result<T> = std::result::Result<T, String>;
+type Result<T> = std::result::Result<T, SourceError>;
 use std::collections::BTreeMap;
 use toml::de::{DeTable, DeValue};
+use torchietto_model::{ContentKind, SourceError};
 
 pub(crate) const MAX_HEADER: usize = 16_384;
 pub(crate) struct Header<'a> {
@@ -19,7 +20,7 @@ pub(crate) fn split(source: &str) -> Result<Option<Header<'_>>> {
     let mut offset = open.len();
     for (index, line) in lines.enumerate() {
         if offset > MAX_HEADER {
-            return Err("line 1: TOML front matter exceeds 16 KiB".into());
+            return Err(SourceError::at(1, "TOML front matter exceeds 16 KiB"));
         }
         if delimiter(line) {
             return Ok(Some(Header {
@@ -30,17 +31,27 @@ pub(crate) fn split(source: &str) -> Result<Option<Header<'_>>> {
         }
         offset += line.len();
     }
-    Err("line 1: expected closing +++ for TOML front matter".into())
+    Err(SourceError::at(
+        1,
+        "expected closing +++ for TOML front matter",
+    ))
 }
 
 #[derive(Default)]
-pub(crate) struct FieldLines(BTreeMap<String, usize>);
+pub(crate) struct FieldLines {
+    fields: BTreeMap<String, usize>,
+    newlines: Vec<usize>,
+}
 
 impl FieldLines {
-    pub(crate) fn error(&self, field: &str, detail: String) -> String {
-        match self.0.get(field) {
-            Some(line) => format!("line {line}: {detail}"),
-            None => detail,
+    pub(crate) fn at(&self, byte: usize, detail: impl Into<String>) -> SourceError {
+        let line = 1 + self.newlines.partition_point(|&offset| offset < byte);
+        SourceError::at(line, detail)
+    }
+    pub(crate) fn error(&self, field: &str, detail: String) -> SourceError {
+        SourceError {
+            line: self.fields.get(field).copied(),
+            detail,
         }
     }
 }
@@ -58,20 +69,23 @@ fn parse_table(input: &str, first: usize) -> Result<DeTable<'_>> {
         .map(|table| table.into_inner())
         .map_err(|e| {
             let line = source_line(input, e.span().map_or(0, |s| s.start), first);
-            format!("line {line}: {}", e.message())
+            SourceError::at(line, e.message())
         })
 }
 
 pub(crate) fn site_config(input: &str) -> Result<(DeTable<'_>, FieldLines)> {
     let table = parse_table(input, 1)?;
-    let mut lines = FieldLines::default();
+    let mut lines = FieldLines {
+        newlines: input.match_indices('\n').map(|(i, _)| i).collect(),
+        ..FieldLines::default()
+    };
     for key in table.keys() {
         let line = source_line(input, key.span().start, 1);
         let name = key.get_ref().as_ref();
         if !crate::catalog::CONFIG_KEYS.contains(&name) {
-            return Err(format!("line {line}: unknown field '{name}'"));
+            return Err(SourceError::at(line, format!("unknown field '{name}'")));
         }
-        lines.0.insert(name.to_owned(), line);
+        lines.fields.insert(name.to_owned(), line);
     }
     Ok((table, lines))
 }
@@ -89,7 +103,11 @@ pub(crate) struct ContentFields {
 }
 
 impl Header<'_> {
-    pub(crate) fn fields(&self, article: bool, lines: &mut FieldLines) -> Result<ContentFields> {
+    pub(crate) fn fields(
+        &self,
+        kind: ContentKind,
+        lines: &mut FieldLines,
+    ) -> Result<ContentFields> {
         let line = |byte| source_line(self.toml, byte, 2);
         let table = parse_table(self.toml, 2)?;
         let mut fields = ContentFields::default();
@@ -101,46 +119,45 @@ impl Header<'_> {
                 value
                     .as_str()
                     .map(str::to_owned)
-                    .ok_or_else(|| format!("line {at}: expected a string for '{name}'"))
+                    .ok_or_else(|| SourceError::at(at, format!("expected a string for '{name}'")))
             };
-            let invalid_type = || format!("line {at}: invalid type for '{name}'");
-            match name.as_ref() {
-                "title" => fields.title = Some(string()?),
-                "description" => fields.description = Some(string()?),
-                "layout" => fields.layout = Some(string()?),
-                "alt" if article => fields.alt = Some(string()?),
-                "date" if article => {
+            let invalid_type = || SourceError::at(at, format!("invalid type for '{name}'"));
+            match (kind, name.as_ref()) {
+                (_, "title") => fields.title = Some(string()?),
+                (_, "description") => fields.description = Some(string()?),
+                (_, "layout") => fields.layout = Some(string()?),
+                (ContentKind::Article, "alt") => fields.alt = Some(string()?),
+                (ContentKind::Article, "date") => {
                     fields.date = Some(match value {
                         DeValue::Datetime(d) if d.time.is_none() => d.to_string(),
                         _ => string()?,
                     });
                 }
-                "cover" if article => fields.cover = value.as_bool().ok_or_else(invalid_type)?,
-                "menu_order" if !article => {
+                (ContentKind::Article, "cover") => {
+                    fields.cover = value.as_bool().ok_or_else(invalid_type)?
+                }
+                (ContentKind::Page, "menu_order") => {
                     let n = value.as_integer().ok_or_else(invalid_type)?;
                     fields.menu_order =
                         Some(usize::from_str_radix(n.as_str(), n.radix()).map_err(|_| {
-                            format!("line {at}: menu_order must be a positive integer")
+                            SourceError::at(at, "menu_order must be a positive integer")
                         })?);
                 }
-                "tags" if article => {
+                (ContentKind::Article, "tags") => {
                     let items = value.as_array().ok_or_else(invalid_type)?;
-                    if items.len() > 8 {
-                        return Err(format!("line {at}: at most eight tags per article"));
+                    if items.len() > crate::catalog::limits::TAGS {
+                        return Err(SourceError::at(at, "at most eight tags per article"));
                     }
                     for item in items {
                         let tag = item.get_ref().as_str().ok_or_else(|| {
-                            format!(
-                                "line {}: expected a string in tags",
-                                line(item.span().start)
-                            )
+                            SourceError::at(line(item.span().start), "expected a string in tags")
                         })?;
                         fields.tags.push(tag.to_owned());
                     }
                 }
-                _ => return Err(format!("line {at}: unknown field '{name}'")),
+                _ => return Err(SourceError::at(at, format!("unknown field '{name}'"))),
             }
-            lines.0.insert(name.into_owned(), at);
+            lines.fields.insert(name.into_owned(), at);
         }
         Ok(fields)
     }

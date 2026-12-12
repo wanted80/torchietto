@@ -149,3 +149,56 @@ fn invalid_utf8_in_entry_assets_names_the_source() {
         std::fs::remove_file(site.root().join(name)).expect("remove invalid entry");
     }
 }
+
+#[test]
+fn public_asset_roots_reject_working_files_before_replacing_output() {
+    let site = Site::journal();
+    site.cli(&["build"]);
+    let public = site.root().join("public");
+    let before = snapshot(&public);
+    for dir in ["site/assets", "site/theme/assets", "site/src"] {
+        for name in ["notes.BAK", "file.js~", "#draft#", ".private/note.txt"] {
+            let path = format!("{dir}/{name}");
+            site.write(&path, "work in progress");
+            assert!(site.error(&["build"]).contains(&path));
+            assert_eq!(snapshot(&public), before);
+            std::fs::remove_file(site.root().join(path)).expect("remove fixture");
+        }
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn named_pipes_are_rejected_without_waiting_for_a_writer() -> std::io::Result<()> {
+    use std::{
+        process::{Command, Stdio},
+        thread,
+        time::{Duration, Instant},
+    };
+    for path in ["site/config.toml", "site/site.js"] {
+        let site = Site::journal();
+        let file = site.root().join(path);
+        if file.exists() {
+            std::fs::remove_file(&file)?;
+        }
+        assert!(Command::new("mkfifo").arg(&file).status()?.success());
+        let mut child = Command::new(BIN)
+            .current_dir(site.root())
+            .args(["validate", "--json"])
+            .stdout(Stdio::piped())
+            .spawn()?;
+        let start = Instant::now();
+        while child.try_wait()?.is_none() {
+            if start.elapsed() > Duration::from_secs(5) {
+                child.kill()?;
+                child.wait()?;
+                panic!("validation blocked opening {path}");
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+        let output = child.wait_with_output()?;
+        assert_eq!(output.status.code(), Some(1));
+        assert!(String::from_utf8_lossy(&output.stdout).contains("expected a regular file"));
+    }
+    Ok(())
+}

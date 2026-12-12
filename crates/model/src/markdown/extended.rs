@@ -1,11 +1,15 @@
 //! Markdown with nested blocks, tables, images, and reference definitions.
 mod blocks;
 mod destinations;
-use super::{code_end, normalize_source, valid_target};
+use super::inline::{self, Grammar, Step};
+use super::walk::{self, Target, count};
+use super::{code_end, normalize_source, styles, valid_target};
 use destinations::Destinations;
 #[cfg(test)]
 #[path = "../tests/markdown_extended.rs"]
 mod tests;
+use crate::SourceError;
+use alloc::string::ToString;
 use alloc::{collections::BTreeMap, format, string::String, vec::Vec};
 
 const MAX_ATTRIBUTE_BYTES: usize = 5 * 1024 * 1024;
@@ -152,21 +156,7 @@ pub enum Inline {
 
 /// Extract inline text, including image descriptions, and collapse whitespace.
 pub fn plain_text(nodes: &[Inline]) -> String {
-    fn append(nodes: &[Inline], out: &mut String) {
-        for node in nodes {
-            match node {
-                Inline::Text(s) | Inline::Code(s) | Inline::Image { alt: s, .. } => out.push_str(s),
-                Inline::HardBreak => out.push(' '),
-                Inline::Emphasis(v)
-                | Inline::Strong(v)
-                | Inline::Strike(v)
-                | Inline::Link { label: v, .. } => append(v, out),
-            }
-        }
-    }
-    let mut text = String::new();
-    append(nodes, &mut text);
-    text.split_whitespace().collect::<Vec<_>>().join(" ")
+    walk::plain_text(nodes)
 }
 
 impl Document {
@@ -189,10 +179,17 @@ impl Document {
         header_lines: usize,
         remaining: &mut usize,
     ) -> Result<Self, String> {
-        if source.trim().is_empty() {
-            return Err("Markdown must contain text".into());
-        }
-        let source = normalize_source(source);
+        Self::parse_detailed(source, header_lines, remaining).map_err(|error| error.to_string())
+    }
+
+    /// Parse with a shared attribute budget and retain an error's original source line.
+    /// The budget is committed only after the entire document succeeds.
+    pub fn parse_detailed(
+        source: &str,
+        header_lines: usize,
+        remaining: &mut usize,
+    ) -> Result<Self, SourceError> {
+        let source = normalize_source(source)?;
         let allowance = (*remaining).min(MAX_ATTRIBUTE_BYTES);
         let mut available = allowance;
         let document = blocks::parse(&source, header_lines, &mut available)?;
@@ -256,19 +253,6 @@ impl Document {
     ///
     /// Tight list paragraphs contribute their inline nodes without a paragraph wrapper.
     pub fn node_count(&self) -> usize {
-        fn count(ns: &[Inline]) -> usize {
-            ns.iter()
-                .map(|n| {
-                    1 + match n {
-                        Inline::Emphasis(v)
-                        | Inline::Strike(v)
-                        | Inline::Strong(v)
-                        | Inline::Link { label: v, .. } => count(v),
-                        _ => 0,
-                    }
-                })
-                .sum()
-        }
         fn count_block(block: &Block) -> usize {
             1 + match block {
                 Block::Paragraph(v) | Block::Heading(_, v) => count(v),
@@ -304,52 +288,28 @@ impl Document {
     }
     /// Collect link destinations and their one-based source lines in document order.
     pub fn links(&self) -> Vec<(&str, usize)> {
-        self.targets(false)
+        self.targets(Target::Link)
     }
 
     /// Collect image sources and their one-based source lines in document order.
     pub fn images(&self) -> Vec<(&str, usize)> {
-        self.targets(true)
+        self.targets(Target::Image)
     }
 
-    fn targets(&self, images: bool) -> Vec<(&str, usize)> {
-        fn visit<'a>(nodes: &'a [Inline], images: bool, out: &mut Vec<(&'a str, usize)>) {
-            for n in nodes {
-                match n {
-                    Inline::Link {
-                        label,
-                        target,
-                        line,
-                        ..
-                    } => {
-                        if !images {
-                            out.push((target.as_str(), *line));
-                        }
-                        visit(label, images, out)
-                    }
-                    Inline::Image { source, line, .. } if images => {
-                        out.push((source.as_str(), *line));
-                    }
-                    Inline::Emphasis(v) | Inline::Strong(v) | Inline::Strike(v) => {
-                        visit(v, images, out)
-                    }
-                    _ => {}
-                }
-            }
-        }
-        fn visit_blocks<'a>(blocks: &'a [Block], images: bool, out: &mut Vec<(&'a str, usize)>) {
+    fn targets(&self, kind: Target) -> Vec<(&str, usize)> {
+        fn visit_blocks<'a>(blocks: &'a [Block], kind: Target, out: &mut Vec<(&'a str, usize)>) {
             for block in blocks {
                 match block {
-                    Block::Paragraph(v) | Block::Heading(_, v) => visit(v, images, out),
-                    Block::Quote(children) => visit_blocks(children, images, out),
+                    Block::Paragraph(v) | Block::Heading(_, v) => walk::targets(v, kind, out),
+                    Block::Quote(children) => visit_blocks(children, kind, out),
                     Block::List(list) => {
                         for item in &list.items {
-                            visit_blocks(&item.blocks, images, out);
+                            visit_blocks(&item.blocks, kind, out);
                         }
                     }
                     Block::Table(table) => {
                         for cell in table.header.iter().chain(table.rows.iter().flatten()) {
-                            visit(cell, images, out);
+                            walk::targets(cell, kind, out);
                         }
                     }
                     _ => {}
@@ -357,7 +317,7 @@ impl Document {
             }
         }
         let mut out = Vec::new();
-        visit_blocks(&self.blocks, images, &mut out);
+        visit_blocks(&self.blocks, kind, &mut out);
         out
     }
 }
@@ -421,7 +381,7 @@ fn charge_attributes(
     target: &str,
     title: Option<&str>,
     line: usize,
-) -> Result<(), String> {
+) -> Result<(), SourceError> {
     // Count each occurrence before allocating owned strings. HTML escaping
     // can expand these values further, so include its cost in the budget.
     let cost = target
@@ -437,7 +397,7 @@ fn charge_attributes(
         });
     *remaining = remaining
         .checked_sub(cost)
-        .ok_or_else(|| format!("line {line}: exceeds expanded Markdown link and image budget"))?;
+        .ok_or_else(|| SourceError::at(line, "exceeds expanded Markdown link and image budget"))?;
     Ok(())
 }
 
@@ -500,6 +460,9 @@ impl<'a> InlineSpans<'a> {
     }
 
     // On failure return the earliest nested opener worth trying independently.
+    // Both the style pass and the inline pass can skip earlier candidates.
+    // Each tracks links and images separately because only a link label can
+    // skip a complete image, and a nested link takes priority over its parent.
     fn label_end(&self, tail: &'a str, mut skip_images: bool) -> Result<usize, usize> {
         let mut pos = 0;
         let link = skip_images;
@@ -592,168 +555,153 @@ impl<'a> InlineSpans<'a> {
         })
     }
 
-    fn style_end(&self, tail: &'a str, delim: &str) -> Option<usize> {
-        let mut pos = 0;
+    fn style_pairs(&self, source: &'a str) -> styles::Pairs {
         let mut skip_brackets_until = [0; 2];
-        while pos < tail.len() {
-            let n = tail[pos..].find([delim.as_bytes()[0] as char, '`', '[', '!', '\\'])?;
-            pos += n;
-            if tail[pos..].starts_with(delim)
-                && pos > 0
-                && (delim == "~~" || !tail[..pos].ends_with(char::is_whitespace))
-            {
-                return Some(pos);
+        styles::pairs(source, |pos| {
+            let rest = &source[pos..];
+            if rest.starts_with('\\') && escaped_punctuation(rest).is_some() {
+                return 2;
             }
-            match tail.as_bytes()[pos] {
-                b'`' => {
-                    pos += 1;
-                    if let Some(n) = code_end(&tail[pos..]) {
-                        pos += n + 1
-                    }
-                }
-                b'[' | b'!' if tail[pos..].starts_with('[') || tail[pos..].starts_with("![") => {
-                    let image = tail[pos..].starts_with('!');
-                    let skip = &mut skip_brackets_until[usize::from(image)];
-                    pos += usize::from(image) + 1;
-                    if pos >= *skip {
-                        match self.destination(&tail[pos..], image) {
-                            Ok(span) => pos += span.len - 1,
-                            Err(end) => *skip = pos + end,
-                        }
-                    }
-                }
-                b'\\' if escaped_punctuation(&tail[pos..]).is_some() => pos += 2,
-                _ => pos += 1,
+            let image = rest.starts_with("![");
+            if !image && !rest.starts_with('[') {
+                return 1;
             }
-        }
-        None
+            let open = pos + 1 + usize::from(image);
+            let skip = &mut skip_brackets_until[usize::from(image)];
+            if open >= *skip {
+                match self.destination(&source[open..], image) {
+                    Ok(span) => return span.len + usize::from(image),
+                    Err(end) => *skip = open + end,
+                }
+            }
+            open - pos
+        })
     }
 }
+struct Extended<'s, 'budget> {
+    source: &'s str,
+    spans: InlineSpans<'s>,
+    skip_brackets_until: [usize; 2],
+    remaining: &'budget mut usize,
+}
+
+impl Grammar for Extended<'_, '_> {
+    type Node = Inline;
+    fn text(value: String) -> Inline {
+        Inline::Text(value)
+    }
+    fn code(value: String) -> Inline {
+        Inline::Code(value)
+    }
+    fn styled(
+        &mut self,
+        style: styles::Style,
+        body: &str,
+        line: usize,
+        depth: usize,
+    ) -> Result<Inline, SourceError> {
+        let inner = inlines(body, line, depth, self.spans.references, self.remaining)?;
+        Ok(match style {
+            styles::Style::Strong => Inline::Strong(inner),
+            styles::Style::Strike => Inline::Strike(inner),
+            styles::Style::Emphasis => Inline::Emphasis(inner),
+        })
+    }
+    fn special(
+        &mut self,
+        pos: usize,
+        line: usize,
+        depth: usize,
+        preceding: &str,
+    ) -> Result<Step<Inline>, SourceError> {
+        let rest = &self.source[pos..];
+        if rest.starts_with("\\\n") {
+            return Ok(Step::Emit(2, Inline::HardBreak));
+        }
+        if rest.starts_with('\n') && preceding.ends_with("  ") {
+            return Ok(Step::Emit(1, Inline::HardBreak));
+        }
+        if rest.starts_with('\\')
+            && let Some(ch) = escaped_punctuation(rest)
+        {
+            return Ok(Step::Emit(2, Inline::Text(String::from(char::from(ch)))));
+        }
+        let image = rest.starts_with("![");
+        if !image && !rest.starts_with('[') {
+            return Ok(Step::Literal(1));
+        }
+        let width = 1 + usize::from(image);
+        let open = pos + width;
+        let skip = &mut self.skip_brackets_until[usize::from(image)];
+        if open < *skip {
+            return Ok(Step::Literal(width));
+        }
+        let span = match self.spans.destination(&self.source[open..], image) {
+            Ok(span) => span,
+            Err(end) => {
+                *skip = open + end;
+                return Ok(Step::Literal(width));
+            }
+        };
+        let references = self.spans.references;
+        let remaining = &mut *self.remaining;
+        let Destination {
+            label,
+            target,
+            title,
+            len,
+        } = span;
+        charge_attributes(remaining, target, title, line)?;
+        let node = if image {
+            let Some(source) = ImageSource::parse(target) else {
+                return Err(SourceError::at(
+                    line,
+                    format!("invalid Markdown image source '{target}'"),
+                ));
+            };
+            Inline::Image {
+                alt: plain_text(&inlines(label, line, depth + 1, references, remaining)?),
+                source,
+                title: title.map(|title| title_characters(title).collect()),
+                line,
+            }
+        } else {
+            let Some(link_target) = LinkTarget::parse(target).filter(|_| !label.trim().is_empty())
+            else {
+                return Err(SourceError::at(
+                    line,
+                    format!("invalid Markdown link '{target}'"),
+                ));
+            };
+            Inline::Link {
+                label: inlines(label, line, depth + 1, references, remaining)?,
+                target: link_target,
+                title: title.map(|title| title_characters(title).collect()),
+                line,
+            }
+        };
+        Ok(Step::Emit(len + usize::from(image), node))
+    }
+}
+
 fn inlines(
-    s: &str,
-    mut line: usize,
+    source: &str,
+    line: usize,
     depth: usize,
     references: &References<'_>,
     remaining: &mut usize,
-) -> Result<Vec<Inline>, String> {
-    if depth > 16 {
-        return Err(format!("line {line}: inline nesting exceeds 16 levels"));
-    }
-    let spans = InlineSpans::new(s, references);
-    let mut out = Vec::new();
-    // Forward parsing skips complete code spans, links and images. After an unsuccessful
-    // search the same suffix cannot supply a closer for a later opening marker.
-    let mut exhausted_styles = [false; 3];
-    let mut skip_brackets_until = [0; 2];
-    let (mut plain, mut pos) = (0, 0);
-    while let Some(off) = s[pos..].find(['`', '[', '!', '*', '~', '\\', '\n']) {
-        let i = pos + off;
-        line += s[pos..i].bytes().filter(|b| *b == b'\n').count();
-        let rest = &s[i..];
-        let mut matched = None;
-        if let Some(tail) = rest.strip_prefix('`')
-            && let Some(n) = code_end(tail)
-        {
-            matched = Some((n + 2, Inline::Code(tail[..n].into())))
-        } else if rest.starts_with("\\\n") {
-            matched = Some((2, Inline::HardBreak));
-        } else if rest.starts_with('\n') && s[plain..i].ends_with("  ") {
-            matched = Some((1, Inline::HardBreak));
-        } else if rest.starts_with('\\')
-            && let Some(ch) = escaped_punctuation(rest)
-        {
-            matched = Some((2, Inline::Text(String::from(char::from(ch)))));
-        } else if rest.starts_with("![") || rest.starts_with('[') {
-            let image = rest.starts_with('!');
-            let open = i + usize::from(image) + 1;
-            let skip = &mut skip_brackets_until[usize::from(image)];
-            if open < *skip {
-                pos = open;
-                continue;
-            }
-            let span = match spans.destination(&s[open..], image) {
-                Ok(span) => span,
-                Err(end) => {
-                    *skip = open + end;
-                    pos = open;
-                    continue;
-                }
-            };
-            let Destination {
-                label,
-                target,
-                title,
-                len,
-            } = span;
-            charge_attributes(remaining, target, title, line)?;
-            let node = if image {
-                let Some(source) = ImageSource::parse(target) else {
-                    return Err(format!(
-                        "line {line}: invalid Markdown image source '{target}'"
-                    ));
-                };
-                Inline::Image {
-                    alt: plain_text(&inlines(label, line, depth + 1, references, remaining)?),
-                    source,
-                    title: title.map(|title| title_characters(title).collect()),
-                    line,
-                }
-            } else {
-                let Some(link_target) =
-                    LinkTarget::parse(target).filter(|_| !label.trim().is_empty())
-                else {
-                    return Err(format!("line {line}: invalid Markdown link '{target}'"));
-                };
-                Inline::Link {
-                    label: inlines(label, line, depth + 1, references, remaining)?,
-                    target: link_target,
-                    title: title.map(|title| title_characters(title).collect()),
-                    line,
-                }
-            };
-            matched = Some((len + usize::from(image), node));
-        } else {
-            for (index, d) in ["**", "~~", "*"].into_iter().enumerate() {
-                if !exhausted_styles[index]
-                    && let Some(tail) = rest.strip_prefix(d)
-                    && (d == "~~" || !tail.starts_with(char::is_whitespace))
-                {
-                    let Some(n) = spans.style_end(tail, d) else {
-                        exhausted_styles[index] = true;
-                        continue;
-                    };
-                    let inner = inlines(&tail[..n], line, depth + 1, references, remaining)?;
-                    matched = Some((
-                        n + 2 * d.len(),
-                        match d {
-                            "**" => Inline::Strong(inner),
-                            "~~" => Inline::Strike(inner),
-                            _ => Inline::Emphasis(inner),
-                        },
-                    ));
-                    break;
-                }
-            }
-        }
-        if let Some((len, node)) = matched {
-            let mut text = &s[plain..i];
-            if matches!(node, Inline::HardBreak) && rest.starts_with('\n') {
-                text = text.trim_end_matches(' ');
-            }
-            if !text.is_empty() {
-                out.push(Inline::Text(text.into()))
-            }
-            out.push(node);
-            pos = i + len;
-            plain = pos;
-            line += s[i..pos].bytes().filter(|b| *b == b'\n').count()
-        } else {
-            pos = i + 1;
-            line += usize::from(rest.starts_with('\n'));
-        }
-    }
-    if plain < s.len() {
-        out.push(Inline::Text(s[plain..].into()))
-    }
-    Ok(out)
+) -> Result<Vec<Inline>, SourceError> {
+    let spans = InlineSpans::new(source, references);
+    inline::scan(
+        source,
+        line,
+        depth,
+        spans.style_pairs(source),
+        Extended {
+            source,
+            spans,
+            skip_brackets_until: [0; 2],
+            remaining,
+        },
+    )
 }

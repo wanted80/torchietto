@@ -3,6 +3,8 @@
 extern crate alloc;
 pub mod json;
 pub mod markdown;
+mod source_error;
+pub use source_error::SourceError;
 
 use alloc::{
     format,
@@ -11,13 +13,33 @@ use alloc::{
 };
 use core::fmt::Write;
 
+const DEVICE_NAMES: &[&str] = &[
+    "con", "prn", "aux", "nul", "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8",
+    "com9", "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9",
+];
+
 /// A validated article or page slug suitable for its directory and URL.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Slug(String);
 impl Slug {
+    /// Maximum byte length of a portable ASCII slug.
+    pub const MAX_LENGTH: usize = 255;
+
+    /// Built-in routes and device names unavailable for content.
+    pub fn reserved() -> impl Iterator<Item = &'static str> {
+        ["articles", "assets", "pages", "tags"]
+            .into_iter()
+            .chain(DEVICE_NAMES.iter().copied())
+    }
     /// Accept lowercase ASCII letters and digits in hyphen-separated groups, excluding reserved routes.
     pub fn parse(s: &str) -> Result<Self, String> {
-        if ["articles", "assets", "pages", "tags"].contains(&s)
+        if s.len() > Self::MAX_LENGTH {
+            return Err(format!(
+                "content slug exceeds {} characters",
+                Self::MAX_LENGTH
+            ));
+        }
+        if Self::reserved().any(|name| name == s)
             || !s.split('-').all(|p| {
                 !p.is_empty()
                     && p.bytes()
@@ -33,17 +55,32 @@ impl Slug {
         &self.0
     }
 }
+/// The two kinds of authored content, independent of where the source is stored.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ContentKind {
+    /// An entry in the dated article collection.
+    Article,
+    /// A standalone page at the site root.
+    Page,
+}
+
+// Keep the original route and metadata APIs usable by existing Rust clients.
+impl From<bool> for ContentKind {
+    fn from(article: bool) -> Self {
+        if article { Self::Article } else { Self::Page }
+    }
+}
+
 /// A root-relative publication URL ending in a slash.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Route(String);
 impl Route {
     /// Build the page route or article archive route for a content slug.
-    pub fn item(slug: &Slug, article: bool) -> Self {
-        Self(format!(
-            "/{prefix}{}/",
-            slug.0,
-            prefix = if article { "articles/" } else { "" }
-        ))
+    pub fn item(slug: &Slug, kind: impl Into<ContentKind>) -> Self {
+        match kind.into() {
+            ContentKind::Article => Self(format!("/articles/{}/", slug.0)),
+            ContentKind::Page => Self(format!("/{}/", slug.0)),
+        }
     }
     /// Build the archive route for a tag label, percent-encoding its Unicode slug.
     pub fn tag(label: &str) -> Result<Self, String> {
@@ -137,10 +174,61 @@ pub fn decode(s: &str) -> Result<String, String> {
     }
     String::from_utf8(bytes).map_err(|_| "path must be UTF-8".into())
 }
+/// Resolve an absolute path on the deployment's origin. Return a site-relative
+/// path for local references and `None` for other applications on the host.
+/// The base is the path returned by [`checked_url`].
+pub fn path_in_deployment(path: &str, base: &str) -> Result<Option<String>, String> {
+    // Compare whole segments before collapsing dot segments. An encoded
+    // spelling of the base has exactly the same traversal boundary.
+    fn under<'a>(mut path: &'a str, base: &str) -> Result<Option<&'a str>, String> {
+        for expected in base.split('/').skip(1) {
+            let Some(rest) = path.strip_prefix('/') else {
+                return Ok(None);
+            };
+            let (part, suffix) = rest.split_at(rest.find('/').unwrap_or(rest.len()));
+            if part != expected && decode(part)? != decode(expected)? {
+                return Ok(None);
+            }
+            path = suffix;
+        }
+        Ok(Some(path))
+    }
+
+    // A reference starting inside the site must stay inside it. Resolve its
+    // suffix independently so a parent segment cannot escape the base.
+    if let Some(local) = under(path, base)? {
+        return normalized_path(local).map(Some);
+    }
+    // Dot segments and alternate percent encodings can also lead into the
+    // site. Preserve empty segments until the deployment boundary is known.
+    let origin_path = resolve_path(path)?;
+    let Some(local) = under(&origin_path, base)? else {
+        return Ok(None);
+    };
+    check_segments(path)?;
+    Ok(Some(if local.is_empty() {
+        "/".into()
+    } else {
+        local.into()
+    }))
+}
+
+fn check_segments(path: &str) -> Result<(), String> {
+    if path.contains("//") {
+        return Err("empty internal path segment".into());
+    }
+    Ok(())
+}
+
 /// Resolve percent escapes and dot segments into a root-relative path, rejecting traversal above the root.
 pub fn normalized_path(path: &str) -> Result<String, String> {
+    check_segments(path)?;
+    resolve_path(path)
+}
+
+fn resolve_path(path: &str) -> Result<String, String> {
     let mut parts = Vec::new();
-    for raw in path.split('/').filter(|s| !s.is_empty()) {
+    for raw in path.strip_prefix('/').unwrap_or(path).split_terminator('/') {
         match decode(raw)?.as_str() {
             "." => {}
             ".." => {
@@ -205,34 +293,12 @@ pub fn safe_file(s: &str) -> bool {
                 && !p
                     .chars()
                     .any(|c| c.is_control() || "<>:\"\\|?*".contains(c))
-                && !matches!(
-                    p.split('.')
+                && !DEVICE_NAMES.contains(
+                    &p.split('.')
                         .next()
                         .unwrap_or("")
-                        .to_ascii_uppercase()
+                        .to_ascii_lowercase()
                         .as_str(),
-                    "CON"
-                        | "PRN"
-                        | "AUX"
-                        | "NUL"
-                        | "COM1"
-                        | "COM2"
-                        | "COM3"
-                        | "COM4"
-                        | "COM5"
-                        | "COM6"
-                        | "COM7"
-                        | "COM8"
-                        | "COM9"
-                        | "LPT1"
-                        | "LPT2"
-                        | "LPT3"
-                        | "LPT4"
-                        | "LPT5"
-                        | "LPT6"
-                        | "LPT7"
-                        | "LPT8"
-                        | "LPT9"
                 )
         })
 }
@@ -288,7 +354,7 @@ pub fn checked_url(s: &str) -> Result<(&str, &str), String> {
     let (host, path) = rest.split_at(rest.find('/').unwrap_or(rest.len()));
     if authority(host, 443).is_none()
         || s.contains('\'')
-        || s.contains(['?', '#', '\\', '"', '<', '>', '@'])
+        || s.contains(['?', '#', '\\', '"', '<', '>'])
         || s.chars().any(|c| c.is_control() || c.is_whitespace())
         || !host
             .bytes()
