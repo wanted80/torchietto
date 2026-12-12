@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.4.0](https://github.com/wanted80/torchietto/compare/v1.3.0...v1.4.0) (2026-12-12)
+
+
+### Features
+
+* improve authoring diagnostics and publication reliability ([#14](https://github.com/wanted80/torchietto/issues/14)) ([44ecdb6](https://github.com/wanted80/torchietto/commit/44ecdb64e30c24c8cde7915bf54f2556c5826e2e))
+
 ## [1.3.0](https://github.com/wanted80/torchietto/compare/v1.2.0...v1.3.0) (2026-12-10)
 
 
