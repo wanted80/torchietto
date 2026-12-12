@@ -57,7 +57,7 @@ tags = ["Field notes", "Coast"]
 The night tide left a ribbon of eelgrass across the steps.
 ```
 
-Page sources belong in `content/pages/<slug>/page.md`. Article sources belong in `content/articles/YYYY/MM/DD/<slug>/article.md`. A Git checkout can omit either empty collection. Loose Markdown files at collection or date levels fail validation, except for `README.md`.
+Page sources belong in `content/pages/<slug>/page.md`. Article sources belong in `content/articles/YYYY/MM/DD/<slug>/article.md`. A Git checkout can omit either empty collection. Use these exact lowercase directory names. Other directories directly under `content/` fail validation. Loose Markdown files at collection or date levels fail validation, except for `README.md`.
 
 Use lowercase ASCII letters and digits separated by single hyphens, up to 255 characters per slug. The routes `articles`, `assets`, `pages` and `tags` are reserved, along with Windows device names such as `con` and `lpt1`. Article URLs omit the date, so `new article` checks for the same slug across all dates before creating a draft.
 

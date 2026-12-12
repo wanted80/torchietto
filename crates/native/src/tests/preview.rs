@@ -16,6 +16,11 @@ fn watcher_ignores_tooling_and_tracks_optional_inputs() -> Result<()> {
     });
     crate::authoring::init(&root)?;
     let original = stamp(&root)?;
+    let misplaced = root.join("content/posts");
+    at(&misplaced, fs::create_dir(&misplaced))?;
+    assert!(stamp(&root).is_err_and(|e| e.message().contains("content/posts")));
+    at(&misplaced, fs::remove_dir(&misplaced))?;
+    assert_eq!(stamp(&root)?, original);
     let bin = root.join("site/node_modules/.bin");
     at(&bin, fs::create_dir_all(&bin))?;
     #[cfg(unix)]

@@ -459,3 +459,52 @@ fn nested_configuration_errors_point_at_the_failing_value() -> Result<(), Box<dy
     }
     Ok(())
 }
+
+#[test]
+fn a_file_in_place_of_a_collection_cannot_erase_the_publication() -> std::io::Result<()> {
+    for collection in ["content/pages", "content/articles"] {
+        let site = Site::journal();
+        site.cli(&["build"]);
+        let public = site.root().join("public");
+        let before = snapshot(&public);
+        fs::rename(site.root().join(collection), site.root().join("saved"))?;
+        site.write(collection, "placeholder");
+        let error = site.expect_status(&["build"], 1);
+        assert_eq!(text(&error, &["error", "path"]), collection);
+        assert!(text(&error, &["error", "detail"]).contains("directory"));
+        assert_eq!(snapshot(&public), before);
+    }
+    Ok(())
+}
+
+#[test]
+fn misspelled_collections_cannot_replace_the_last_publication() -> std::io::Result<()> {
+    for (correct, misplaced) in [
+        ("content/pages", "content/Pages"),
+        ("content/articles", "content/Articles"),
+        ("content/pages", "content/pages-typo"),
+        ("content", "Content"),
+    ] {
+        let site = Site::empty();
+        site.cli(&["init"]);
+        site.write("content/pages/about/page.md", "# About\n\nHere.");
+        site.write(&format!("{ARTICLE}/article.md"), "# Tides\n\nToday.");
+        site.cli(&["build"]);
+        let public = site.root().join("public");
+        let before = snapshot(&public);
+        // Use an intermediate name so case-only moves also work on macOS and Windows.
+        let temp = site.root().join("moving");
+        fs::rename(site.root().join(correct), &temp)?;
+        fs::rename(&temp, site.root().join(misplaced))?;
+        for action in ["validate", "build"] {
+            let error = site.expect_status(&[action], 1);
+            assert_eq!(text(&error, &["error", "path"]), misplaced);
+            assert_eq!(snapshot(&public), before);
+        }
+        fs::rename(site.root().join(misplaced), &temp)?;
+        fs::rename(&temp, site.root().join(correct))?;
+        site.cli(&["build"]);
+        assert_eq!(snapshot(&public), before);
+    }
+    Ok(())
+}

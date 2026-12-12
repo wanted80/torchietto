@@ -50,19 +50,60 @@ pub(super) struct Directory {
     pub(super) kind: SourceKind,
 }
 
+#[derive(Default)]
+pub(crate) struct Collections {
+    pages: bool,
+    articles: bool,
+}
+
+/// A checkout can omit empty directories. Check the names on disk before
+/// treating a missing path as empty, even on a case-insensitive filesystem.
+pub(crate) fn collections(root: &Path) -> Result<Collections> {
+    let mut found = Collections::default();
+    let mut has_content = false;
+    for entry in at(root, std::fs::read_dir(root))? {
+        let name = at(root, entry)?.file_name();
+        match name.to_str() {
+            Some("content") => has_content = true,
+            Some(alias) if alias.eq_ignore_ascii_case("content") => {
+                return Err(Diagnostic::at(
+                    alias,
+                    "use the exact directory name 'content'",
+                ));
+            }
+            _ => {}
+        }
+    }
+    if has_content {
+        for name in subdirectories(root, "content")? {
+            match name.as_str() {
+                "pages" => found.pages = true,
+                "articles" => found.articles = true,
+                _ => {
+                    return Err(Diagnostic::at(
+                        format!("content/{name}"),
+                        "unknown collection. Use 'content/pages' or 'content/articles'",
+                    ));
+                }
+            }
+        }
+    }
+    Ok(found)
+}
+
 fn subdirectories(root: &Path, rel: &str) -> Result<Vec<String>> {
     let dir = path(root, rel)?;
-    // Empty collections disappear on a fresh checkout. Errors below an
-    // existing collection still matter, including concurrent removals.
-    if matches!(rel, "content" | "content/pages" | "content/articles")
-        && !at(&dir, dir.try_exists())?
-    {
-        return Ok(Vec::new());
-    }
     let mut names = Vec::new();
     for (name, directory) in entries(&dir)? {
         if directory {
             names.push(name);
+        } else if rel == "content"
+            && (name.eq_ignore_ascii_case("pages") || name.eq_ignore_ascii_case("articles"))
+        {
+            return Err(Diagnostic::at(
+                format!("{rel}/{name}"),
+                "expected a collection directory",
+            ));
         } else if name.to_ascii_lowercase().ends_with(".md")
             && !name.eq_ignore_ascii_case("README.md")
         {
@@ -75,8 +116,11 @@ fn subdirectories(root: &Path, rel: &str) -> Result<Vec<String>> {
     Ok(names)
 }
 
-fn articles(root: &Path) -> Result<Vec<Directory>> {
+fn articles(root: &Path, collections: &Collections) -> Result<Vec<Directory>> {
     let mut dirs = Vec::new();
+    if !collections.articles {
+        return Ok(dirs);
+    }
     for y in subdirectories(root, "content/articles")? {
         let year = format!("content/articles/{y}");
         if y.len() != 4 || !y.bytes().all(|b| b.is_ascii_digit()) {
@@ -109,7 +153,10 @@ fn articles(root: &Path) -> Result<Vec<Directory>> {
 }
 
 pub(crate) fn check_article_slug(root: &Path, slug: &str) -> Result<()> {
-    if let Some(existing) = articles(root)?.into_iter().find(|dir| dir.slug == slug) {
+    if let Some(existing) = articles(root, &collections(root)?)?
+        .into_iter()
+        .find(|dir| dir.slug == slug)
+    {
         return Err(Diagnostic::at(
             existing.rel,
             format!("duplicate route /articles/{slug}/"),
@@ -119,8 +166,13 @@ pub(crate) fn check_article_slug(root: &Path, slug: &str) -> Result<()> {
 }
 
 pub(super) fn discover(root: &Path) -> Result<Vec<Directory>> {
-    subdirectories(root, "content")?;
-    let mut dirs: Vec<_> = subdirectories(root, "content/pages")?
+    let collections = collections(root)?;
+    let pages = if collections.pages {
+        subdirectories(root, "content/pages")?
+    } else {
+        Vec::new()
+    };
+    let mut dirs: Vec<_> = pages
         .into_iter()
         .map(|slug| Directory {
             rel: format!("content/pages/{slug}"),
@@ -128,7 +180,7 @@ pub(super) fn discover(root: &Path) -> Result<Vec<Directory>> {
             kind: SourceKind::Page,
         })
         .collect();
-    let articles = articles(root)?;
+    let articles = articles(root, &collections)?;
     if dirs.len() > super::limits::PAGES || articles.len() > super::limits::ARTICLES {
         return Err("catalog exceeds page or article limit".into());
     }

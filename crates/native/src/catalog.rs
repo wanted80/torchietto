@@ -5,7 +5,7 @@ mod links;
 mod metadata;
 use crate::{assets::Blob, diagnostic::Diagnostic, frontmatter, fsutil::*};
 pub(crate) use config::{CONFIG_KEYS, Config, PROFILE_ICONS};
-pub(super) use discovery::{ArticleDate, SourceKind, check_article_slug};
+pub(super) use discovery::{ArticleDate, SourceKind, check_article_slug, collections};
 pub(crate) use links::link;
 use metadata::Metadata;
 pub(crate) use metadata::{ARTICLE_KEYS, Item, PAGE_KEYS};
