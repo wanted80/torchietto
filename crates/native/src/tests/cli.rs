@@ -6,10 +6,15 @@ fn interrupted_markdown_draft_rolls_back_the_directory()
 -> std::result::Result<(), Box<dyn std::error::Error>> {
     let dir = TempDir::new()?;
     init(&dir.path)?;
-    let result = draft(&dir.path, "page", "about", "", |root, path, data| {
-        exclusive(root, path, data)?;
-        Err("interrupted Markdown write".into())
-    });
+    let result = draft(
+        &dir.path,
+        ContentKind::Page,
+        &Slug::parse("about")?,
+        |root, path, data| {
+            exclusive(root, path, data)?;
+            Err("interrupted Markdown write".into())
+        },
+    );
     assert!(result.is_err_and(|error| error.message().contains("interrupted")));
     assert!(!dir.path.join("content/pages/about").exists());
     Ok(())

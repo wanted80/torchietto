@@ -135,7 +135,7 @@ impl Header<'_> {
                 }
                 "tags" if article => {
                     let items = value.as_array().ok_or_else(invalid_type)?;
-                    if items.len() > 8 {
+                    if items.len() > crate::catalog::limits::TAGS {
                         return Err(format!("line {at}: at most eight tags per article"));
                     }
                     for item in items {

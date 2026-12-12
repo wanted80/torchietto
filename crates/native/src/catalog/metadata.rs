@@ -1,5 +1,6 @@
 //! Resolve metadata from front matter, document text and the source directory.
 use super::discovery::{ArticleDate, ContentKind};
+use super::limits;
 use crate::{frontmatter, fsutil::Result, image::cover_size};
 use std::{collections::BTreeSet, path::Path};
 use torchietto_model::{Route, Slug, Tag, markdown::extended::Document, required_text, safe_file};
@@ -68,12 +69,12 @@ impl Metadata {
             .title
             .or_else(|| doc.take_title())
             .ok_or("supply a title in front matter or start with a # heading")?;
-        required_text(&title, "title", 120).map_err(|e| lines.error("title", e))?;
+        required_text(&title, "title", limits::TITLE).map_err(|e| lines.error("title", e))?;
         let description = match fields.description {
             Some(text) => text,
             None => document_description(doc)?,
         };
-        required_text(&description, "description", 320)
+        required_text(&description, "description", limits::DESCRIPTION)
             .map_err(|e| lines.error("description", e))?;
         let layout = fields.layout.as_deref().unwrap_or(if article {
             "templates/article.html"
@@ -163,7 +164,7 @@ fn document_description(doc: &Document) -> Result<String> {
     let mut summary = doc
         .first_paragraph()
         .ok_or("supply a description in front matter or write an opening paragraph")?;
-    if let Some((end, _)) = summary.char_indices().nth(319)
+    if let Some((end, _)) = summary.char_indices().nth(limits::DESCRIPTION - 1)
         && summary[end..].chars().nth(1).is_some()
     {
         summary.truncate(end);

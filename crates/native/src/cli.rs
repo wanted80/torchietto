@@ -2,6 +2,7 @@
 use crate::{
     THEME,
     authoring::{draft, init, utc_date},
+    catalog::{ArticleDate, ContentKind},
     diagnostic::Diagnostic,
     fsutil::exclusive,
     inspection::{SUBJECTS, inspect},
@@ -11,7 +12,6 @@ use std::{path::Path, time::SystemTime};
 use torchietto_model::{
     Slug,
     json::{Json, object, strings},
-    valid_date,
 };
 
 #[derive(Debug)]
@@ -39,18 +39,21 @@ fn dispatch(root: &Path, args: &[String], json: bool) -> std::result::Result<Jso
         ("--version", []) => Ok(object([])),
         ("init", []) => Ok(init(root)?),
         ("new", [kind @ ("article" | "page"), slug, options @ ..]) => {
-            Slug::parse(slug).map_err(|e| usage(&e))?;
-            let date = match (*kind, options) {
-                ("article", []) => utc_date(SystemTime::now())?,
-                ("article", [opt]) => opt
-                    .strip_prefix("--date=")
-                    .filter(|s| valid_date(s))
-                    .ok_or_else(|| usage("use --date=YYYY-MM-DD with a real date"))?
-                    .into(),
-                ("page", []) => String::new(),
+            let slug = Slug::parse(slug).map_err(|e| usage(&e))?;
+            let article = |date: String| {
+                ArticleDate::parse(date)
+                    .map(ContentKind::Article)
+                    .ok_or_else(|| usage("use --date=YYYY-MM-DD with a real date"))
+            };
+            let kind = match (*kind, options) {
+                ("article", []) => article(utc_date(SystemTime::now())?)?,
+                ("article", [opt]) => {
+                    article(opt.strip_prefix("--date=").unwrap_or_default().into())?
+                }
+                ("page", []) => ContentKind::Page,
                 _ => return Err(usage("invalid draft options")),
             };
-            Ok(draft(root, kind, slug, &date, exclusive)?)
+            Ok(draft(root, kind, &slug, exclusive)?)
         }
         ("inspect", [subject, options @ ..]) if json && SUBJECTS.contains(subject) => {
             let (mut effective, mut filter) = (false, None);

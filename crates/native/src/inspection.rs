@@ -1,7 +1,7 @@
 //! Machine-readable contracts for installed authoring tools.
 use crate::{
     assets::Assets,
-    catalog::{ARTICLE_KEYS, CONFIG_KEYS, Config, PAGE_KEYS},
+    catalog::{ARTICLE_KEYS, CONFIG_KEYS, Config, PAGE_KEYS, limits},
     fsutil::Result,
 };
 use std::path::Path;
@@ -165,41 +165,123 @@ fn content() -> Json {
             ("create", create.into()),
         ])
     }
+    let article = item(
+        "article",
+        "content/articles/YYYY/MM/DD/<slug>/",
+        "/articles/<slug>/",
+        ARTICLE_KEYS,
+        "new article <slug> [--date=YYYY-MM-DD] [--json]",
+    );
+    let page = item(
+        "page",
+        "content/pages/<slug>/",
+        "/<slug>/",
+        PAGE_KEYS,
+        "new page <slug> [--json]",
+    );
+    let slug = object([
+        ("pattern", "^[a-z0-9]+(?:-[a-z0-9]+)*$".into()),
+        ("max_length", Slug::MAX_LENGTH.into()),
+        ("reserved", strings(Slug::reserved())),
+    ]);
+    let limits = object([
+        ("articles", limits::ARTICLES.into()),
+        ("pages", limits::PAGES.into()),
+        ("menu_pages", limits::MENU_PAGES.into()),
+        ("tags_per_article", limits::TAGS.into()),
+        ("title_characters", limits::TITLE.into()),
+        ("description_characters", limits::DESCRIPTION.into()),
+        ("front_matter_bytes", crate::frontmatter::MAX_HEADER.into()),
+        ("attachments_per_item", limits::ATTACHMENTS.into()),
+        ("markdown_bytes_per_item", limits::MARKDOWN_BYTES.into()),
+    ]);
+    let assets = "Keep attachments next to the source file and link to their relative paths. Hidden files, editor backups (*~, *.bak, #*#) and special files cannot be published.";
+    let creation = "Article slugs are unique across all dates. Complete the new item's Markdown and metadata before validating.";
+    let syntax = "Optional UTF-8 TOML between +++ lines at the start of the Markdown file.";
     object([
-        ("syntax","Optional UTF-8 TOML between +++ lines at the start of the Markdown file.".into()),
-        ("types",object([
-        ("article",item("article","content/articles/YYYY/MM/DD/<slug>/","/articles/<slug>/",ARTICLE_KEYS,"new article <slug> [--date=YYYY-MM-DD] [--json]")),
-        ("page",item("page","content/pages/<slug>/","/<slug>/",PAGE_KEYS,"new page <slug> [--json]"))])),
-        ("metadata",object([
-        ("title",field("string","Defaults to plain text from the leading # heading. Trimmed nonempty text, up to 120 characters.")),
-        ("description",field("string","Defaults to the first top-level paragraph with text, or the first paragraph with text in a quote or list. Shortened to 320 characters.")),
-        ("date",field("string","Defaults to the article directory date. An explicit TOML local date or YYYY-MM-DD string must match it.")),
-        ("tags",field("list<string>","Defaults to an empty list. Up to eight unique Unicode labels of up to 48 characters each, in author order.")),
-        ("cover",field("boolean","When true, supply exactly one root cover.jpg, cover.png or cover.webp with matching format and dimensions up to 32768.")),
-        ("alt",field("string","Optional nonempty cover description; requires cover=true.")),
-        ("menu_order",field("integer","Positive unique order for up to four pages.")),
-        ("layout",field("string","A template path such as templates/essay.html, relative to site/theme/."))])),
-        ("slug",object([
-        ("pattern","^[a-z0-9]+(?:-[a-z0-9]+)*$".into()),
-        ("max_length",Slug::MAX_LENGTH.into()),
-        ("reserved",strings(Slug::reserved()))])),
-        ("markdown",object([
-        ("supported",strings(["paragraphs","ATX headings # through ###","unordered and ordered lists","nested lists","task lists","fenced and inline code","emphasis","strong","strikethrough","links","images","reference-style links and images","blockquotes","hard line breaks","tables","thematic breaks"])),
-        ("unsupported",strings(["raw HTML","footnotes"])),
-        ("headings","Start at level one and increase by at most one level.".into()),
-        ("links","Verify internal links against generated routes and attachments after resolving dot segments and URI encoding.".into()),
-        ("images","Use ![Description](image.svg) or add a quoted title after the path. Internal image sources must resolve to published files. Allow HTTPS image origins in csp.img-src.".into())])),
-        ("limits",object([
-        ("articles",1000usize.into()),
-        ("pages",50usize.into()),
-        ("menu_pages",4usize.into()),
-        ("tags_per_article",8usize.into()),
-        ("title_characters",120usize.into()),
-        ("description_characters",320usize.into()),
-        ("front_matter_bytes",crate::frontmatter::MAX_HEADER.into())])),
-        ("assets","Keep attachments next to the source file and link to their relative paths. Hidden files, editor backups (*~, *.bak, #*#) and special files cannot be published.".into()),
-        ("creation","Article slugs are unique across all dates. Complete the new item's Markdown and metadata before validating.".into())])
+        ("syntax", syntax.into()),
+        ("types", object([("article", article), ("page", page)])),
+        ("metadata", metadata()),
+        ("slug", slug),
+        ("markdown", markdown()),
+        ("limits", limits),
+        ("assets", assets.into()),
+        ("creation", creation.into()),
+    ])
 }
+
+fn metadata() -> Json {
+    let description = "Defaults to the first top-level paragraph with text, or the first paragraph with text in a quote or list. Shortened to 320 characters.";
+    let date = "Defaults to the article directory date. An explicit TOML local date or YYYY-MM-DD string must match it.";
+    let tags = "Defaults to an empty list. Up to eight unique Unicode labels of up to 48 characters each, in author order.";
+    let cover = "When true, supply exactly one root cover.jpg, cover.png or cover.webp with matching format and dimensions up to 32768.";
+    object([
+        (
+            "title",
+            field(
+                "string",
+                "Defaults to plain text from the leading # heading. Trimmed nonempty text, up to 120 characters.",
+            ),
+        ),
+        ("description", field("string", description)),
+        ("date", field("string", date)),
+        ("tags", field("list<string>", tags)),
+        ("cover", field("boolean", cover)),
+        (
+            "alt",
+            field(
+                "string",
+                "Optional nonempty cover description. Requires cover=true.",
+            ),
+        ),
+        (
+            "menu_order",
+            field("integer", "Positive unique order for up to four pages."),
+        ),
+        (
+            "layout",
+            field(
+                "string",
+                "A template path such as templates/essay.html, relative to site/theme/.",
+            ),
+        ),
+    ])
+}
+
+fn markdown() -> Json {
+    let supported = strings([
+        "paragraphs",
+        "ATX headings # through ###",
+        "unordered and ordered lists",
+        "nested lists",
+        "task lists",
+        "fenced and inline code",
+        "emphasis",
+        "strong",
+        "nested emphasis",
+        "strikethrough",
+        "links",
+        "images",
+        "reference-style links and images",
+        "blockquotes",
+        "hard line breaks",
+        "tables",
+        "thematic breaks",
+    ]);
+    let links = "Verify internal links against generated routes and attachments after resolving dot segments and URI encoding.";
+    let images = "Use ![Description](image.svg) or add a quoted title after the path. Internal image sources must resolve to published files. Allow HTTPS image origins in csp.img-src.";
+    object([
+        ("supported", supported),
+        ("unsupported", strings(["raw HTML", "footnotes"])),
+        (
+            "headings",
+            "Start at level one and increase by at most one level.".into(),
+        ),
+        ("links", links.into()),
+        ("images", images.into()),
+    ])
+}
+
 fn capabilities() -> Json {
     let mut commands = std::collections::BTreeMap::new();
     for (k, syntax) in [

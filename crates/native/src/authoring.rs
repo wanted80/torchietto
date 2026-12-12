@@ -1,6 +1,7 @@
 //! Initialize workspaces and create drafts without overwriting existing content.
 use crate::{
-    STARTER, catalog,
+    STARTER,
+    catalog::{self, ContentKind},
     diagnostic::Diagnostic,
     fsutil::{Result, at, exclusive, path},
 };
@@ -10,6 +11,7 @@ use std::{
     path::Path,
     time::{SystemTime, UNIX_EPOCH},
 };
+use torchietto_model::Slug;
 use torchietto_model::json::{Json, object, strings};
 
 pub(super) fn init(root: &Path) -> Result<Json> {
@@ -60,19 +62,24 @@ pub(super) fn utc_date(time: SystemTime) -> Result<String> {
 }
 pub(super) fn draft(
     root: &Path,
-    kind: &str,
-    slug: &str,
-    date: &str,
+    kind: ContentKind,
+    slug: &Slug,
     write: impl Fn(&Path, &str, &[u8]) -> Result<()>,
 ) -> Result<Json> {
     if !path(root, "site/config.toml")?.is_file() {
         return Err("initialize the workspace first".into());
     }
-    let rel = if kind == "page" {
-        format!("content/pages/{slug}")
-    } else {
-        catalog::check_article_slug(root, slug)?;
-        format!("content/articles/{}/{slug}", date.replace('-', "/"))
+    let slug = slug.as_str();
+    let (rel, header) = match &kind {
+        ContentKind::Page => (format!("content/pages/{slug}"), "# menu_order = 1".into()),
+        ContentKind::Article(date) => {
+            catalog::check_article_slug(root, slug)?;
+            let date = date.as_str();
+            (
+                format!("content/articles/{}/{slug}", date.replace('-', "/")),
+                format!("date = {date}\ntags = []"),
+            )
+        }
     };
     let dst = path(root, &rel)?;
     let parent = dst.parent().ok_or("missing draft parent")?;
@@ -81,16 +88,11 @@ pub(super) fn draft(
     let cleanup = DropGuard::new(&dst, |p| {
         let _ = fs::remove_dir_all(p);
     });
-    let source = format!("{rel}/{kind}.md");
+    let source = format!("{rel}/{}", kind.filename());
     let mut title = slug.replace('-', " ");
-    title.truncate(120);
+    title.truncate(catalog::limits::TITLE);
     title[..1].make_ascii_uppercase();
     let title = title.trim_end();
-    let header = if kind == "article" {
-        format!("date = {date}\ntags = []")
-    } else {
-        "# menu_order = 1".into()
-    };
     let draft = format!("+++\n{header}\n+++\n\n# {title}\n\n");
     write(root, &source, draft.as_bytes())?;
     DropGuard::dismiss(cleanup);

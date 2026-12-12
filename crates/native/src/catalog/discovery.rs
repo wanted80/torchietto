@@ -9,7 +9,7 @@ use torchietto_model::valid_date;
 #[derive(Clone, Ord, PartialOrd, Eq, PartialEq)]
 pub(crate) struct ArticleDate(String);
 impl ArticleDate {
-    fn parse(date: String) -> Option<Self> {
+    pub(crate) fn parse(date: String) -> Option<Self> {
         valid_date(&date).then_some(Self(date))
     }
     pub(crate) fn as_str(&self) -> &str {
@@ -21,6 +21,13 @@ pub(crate) enum ContentKind {
     Page,
 }
 impl ContentKind {
+    pub(crate) fn filename(&self) -> &'static str {
+        match self {
+            Self::Article(_) => "article.md",
+            Self::Page => "page.md",
+        }
+    }
+
     pub(crate) fn date(&self) -> Option<&ArticleDate> {
         match self {
             Self::Article(date) => Some(date),
@@ -114,7 +121,7 @@ pub(super) fn discover(root: &Path) -> Result<Vec<Directory>> {
         })
         .collect();
     let articles = articles(root)?;
-    if dirs.len() > 50 || articles.len() > 1000 {
+    if dirs.len() > super::limits::PAGES || articles.len() > super::limits::ARTICLES {
         return Err("catalog exceeds page or article limit".into());
     }
     dirs.extend(articles);

@@ -5,7 +5,7 @@ mod links;
 mod metadata;
 use crate::{assets::Blob, diagnostic::Diagnostic, frontmatter, fsutil::*};
 pub(crate) use config::{CONFIG_KEYS, Config, PROFILE_ICONS};
-pub(super) use discovery::check_article_slug;
+pub(super) use discovery::{ArticleDate, ContentKind, check_article_slug};
 pub(crate) use links::link;
 use metadata::Metadata;
 pub(crate) use metadata::{ARTICLE_KEYS, Item, PAGE_KEYS};
@@ -14,6 +14,18 @@ use std::{
     path::Path,
 };
 use torchietto_model::{Route, Slug, Tag, markdown::extended::Document};
+
+/// Shared by discovery, metadata validation, draft defaults and inspection.
+pub(crate) mod limits {
+    pub(crate) const ARTICLES: usize = 1000;
+    pub(crate) const PAGES: usize = 50;
+    pub(crate) const MENU_PAGES: usize = 4;
+    pub(crate) const TAGS: usize = 8;
+    pub(crate) const TITLE: usize = 120;
+    pub(crate) const DESCRIPTION: usize = 320;
+    pub(crate) const ATTACHMENTS: usize = 128;
+    pub(crate) const MARKDOWN_BYTES: usize = 262_144;
+}
 
 pub(crate) struct Catalog {
     pub(crate) articles: Vec<Item>,
@@ -37,7 +49,7 @@ impl Default for MarkdownBudget {
 }
 impl MarkdownBudget {
     fn parse(&mut self, source: &str, data: &str, header_lines: usize) -> Result<Document> {
-        if data.len() > 262_144 {
+        if data.len() > limits::MARKDOWN_BYTES {
             return Err(Diagnostic::at(source, "Markdown exceeds 256 KiB"));
         }
         self.bytes += data.len();
@@ -82,7 +94,7 @@ impl Catalog {
                     format_args!("duplicate route {}", route.as_str()),
                 ));
             }
-            let source_name = if article { "article.md" } else { "page.md" };
+            let source_name = kind.filename();
             let files = walk(&p)?;
             if let Some(alias) = files
                 .iter()
@@ -100,7 +112,10 @@ impl Catalog {
                 ));
             }
             let source = format!("{rel}/{source_name}");
-            let data = text(&path(root, &source)?, 262_144 + frontmatter::MAX_HEADER)?;
+            let data = text(
+                &path(root, &source)?,
+                limits::MARKDOWN_BYTES + frontmatter::MAX_HEADER,
+            )?;
             let markdown = data.trim_prefix('\u{feff}');
             let header = frontmatter::split(markdown).map_err(|e| Diagnostic::at(&source, e))?;
             let (body, lines) = header.as_ref().map_or((markdown, 0), |h| (h.body, h.lines));
@@ -115,7 +130,7 @@ impl Catalog {
             let metadata = Metadata::parse(fields, &mut doc, kind.date(), &p, &files, &field_lines)
                 .map_err(|e| Diagnostic::at(&source, e))?;
             if let Some(order) = metadata.order
-                && (!orders.insert(order) || orders.len() > 4)
+                && (!orders.insert(order) || orders.len() > limits::MENU_PAGES)
             {
                 return Err(Diagnostic::at(
                     &source,
@@ -153,7 +168,7 @@ impl Catalog {
                 doc,
                 source,
             };
-            if files.len() - 1 > 128 {
+            if files.len() - 1 > limits::ATTACHMENTS {
                 return Err(Diagnostic::at(&rel, "too many attachments"));
             }
             for f in files {
