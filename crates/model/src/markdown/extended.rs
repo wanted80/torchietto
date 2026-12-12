@@ -1,7 +1,7 @@
 //! Markdown with nested blocks, tables, images, and reference definitions.
 mod blocks;
 mod destinations;
-use super::{code_end, normalize_source, valid_target};
+use super::{code_end, normalize_source, styles, valid_target};
 use destinations::Destinations;
 #[cfg(test)]
 #[path = "../tests/markdown_extended.rs"]
@@ -592,41 +592,27 @@ impl<'a> InlineSpans<'a> {
         })
     }
 
-    fn style_end(&self, tail: &'a str, delim: &str) -> Option<usize> {
-        let mut pos = 0;
+    fn style_pairs(&self, source: &'a str) -> styles::Pairs {
         let mut skip_brackets_until = [0; 2];
-        while pos < tail.len() {
-            let n = tail[pos..].find([delim.as_bytes()[0] as char, '`', '[', '!', '\\'])?;
-            pos += n;
-            if tail[pos..].starts_with(delim)
-                && pos > 0
-                && (delim == "~~" || !tail[..pos].ends_with(char::is_whitespace))
-            {
-                return Some(pos);
+        styles::pairs(source, |pos| {
+            let rest = &source[pos..];
+            if rest.starts_with('\\') && escaped_punctuation(rest).is_some() {
+                return 2;
             }
-            match tail.as_bytes()[pos] {
-                b'`' => {
-                    pos += 1;
-                    if let Some(n) = code_end(&tail[pos..]) {
-                        pos += n + 1
-                    }
-                }
-                b'[' | b'!' if tail[pos..].starts_with('[') || tail[pos..].starts_with("![") => {
-                    let image = tail[pos..].starts_with('!');
-                    let skip = &mut skip_brackets_until[usize::from(image)];
-                    pos += usize::from(image) + 1;
-                    if pos >= *skip {
-                        match self.destination(&tail[pos..], image) {
-                            Ok(span) => pos += span.len - 1,
-                            Err(end) => *skip = pos + end,
-                        }
-                    }
-                }
-                b'\\' if escaped_punctuation(&tail[pos..]).is_some() => pos += 2,
-                _ => pos += 1,
+            let image = rest.starts_with("![");
+            if !image && !rest.starts_with('[') {
+                return 1;
             }
-        }
-        None
+            let open = pos + 1 + usize::from(image);
+            let skip = &mut skip_brackets_until[usize::from(image)];
+            if open >= *skip {
+                match self.destination(&source[open..], image) {
+                    Ok(span) => return span.len + usize::from(image),
+                    Err(end) => *skip = open + end,
+                }
+            }
+            open - pos
+        })
     }
 }
 fn inlines(
@@ -641,9 +627,7 @@ fn inlines(
     }
     let spans = InlineSpans::new(s, references);
     let mut out = Vec::new();
-    // Forward parsing skips complete code spans, links and images. After an unsuccessful
-    // search the same suffix cannot supply a closer for a later opening marker.
-    let mut exhausted_styles = [false; 3];
+    let styles = spans.style_pairs(s);
     let mut skip_brackets_until = [0; 2];
     let (mut plain, mut pos) = (0, 0);
     while let Some(off) = s[pos..].find(['`', '[', '!', '*', '~', '\\', '\n']) {
@@ -712,28 +696,20 @@ fn inlines(
                 }
             };
             matched = Some((len + usize::from(image), node));
-        } else {
-            for (index, d) in ["**", "~~", "*"].into_iter().enumerate() {
-                if !exhausted_styles[index]
-                    && let Some(tail) = rest.strip_prefix(d)
-                    && (d == "~~" || !tail.starts_with(char::is_whitespace))
-                {
-                    let Some(n) = spans.style_end(tail, d) else {
-                        exhausted_styles[index] = true;
-                        continue;
-                    };
-                    let inner = inlines(&tail[..n], line, depth + 1, references, remaining)?;
-                    matched = Some((
-                        n + 2 * d.len(),
-                        match d {
-                            "**" => Inline::Strong(inner),
-                            "~~" => Inline::Strike(inner),
-                            _ => Inline::Emphasis(inner),
-                        },
-                    ));
-                    break;
-                }
-            }
+        } else if let Some(&(style, close)) = styles.get(&i) {
+            let inner = inlines(
+                &s[i + style.width()..close],
+                line,
+                depth + 1,
+                references,
+                remaining,
+            )?;
+            let node = match style {
+                styles::Style::Strong => Inline::Strong(inner),
+                styles::Style::Strike => Inline::Strike(inner),
+                styles::Style::Emphasis => Inline::Emphasis(inner),
+            };
+            matched = Some((close + style.width() - i, node));
         }
         if let Some((len, node)) = matched {
             let mut text = &s[plain..i];

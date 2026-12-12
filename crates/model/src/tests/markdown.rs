@@ -20,7 +20,7 @@ fn incomplete_inline_markers_remain_literal() {
         assert_eq!(label_end(s), None, "{s}");
     }
     for tail in ["x`", "![a]", "[incomplete", "*"] {
-        assert_eq!(style_end(tail, "**"), None, "{tail}");
+        assert!(style_pairs(&format!("**{tail}")).is_empty(), "{tail}");
     }
     assert!(inlines("nested", 3, 17).is_err_and(|error| error.contains("line 3: inline nesting")));
 }
@@ -53,5 +53,44 @@ fn an_unmatched_style_opener_remains_text_after_a_complete_span() -> Result<(), 
     assert!(
         matches!(nodes.as_slice(), [Inline::Strong(_),Inline::Text(text)] if text==" tail *unfinished")
     );
+    Ok(())
+}
+
+#[test]
+fn both_models_infer_plain_text_from_nested_styles() -> Result<(), String> {
+    for word in ["mark", "marea", "海", "cafe\u{301}", "🌦️", "a & b"] {
+        for (outer, inner) in [("*", "**"), ("**", "*"), ("~~", "*"), ("**", "~~")] {
+            for suffix in ["", " end"] {
+                let source = format!("# {outer}start {inner}{word}{inner}{suffix}{outer}\n\nBody");
+                let title = format!("start {word}{suffix}");
+                assert_eq!(
+                    Document::parse(&source)?.take_title(),
+                    Some(title.clone()),
+                    "{source}"
+                );
+                assert_eq!(
+                    extended::Document::parse(&source)?.take_title(),
+                    Some(title),
+                    "{source}"
+                );
+            }
+        }
+    }
+    for text in [
+        "~one~",
+        "* *",
+        "a ! b",
+        "*a ![unclosed*",
+        "x *[unclosed*",
+        "x *[a [b*",
+        "~~old ~~",
+        "*[x](file)*",
+        "*a**b*",
+        "*a***b**",
+        "x *a *b*",
+    ] {
+        Document::parse(text)?;
+        extended::Document::parse(text)?;
+    }
     Ok(())
 }

@@ -517,3 +517,22 @@ fn profile_handles_belong_in_paths_and_credentials_are_still_rejected() {
     );
     assert!(site.error(&["validate"]).contains("invalid HTTPS URL"));
 }
+
+#[test]
+fn nested_emphasis_preserves_metadata_links_code_and_heading_labels() {
+    let site = Site::journal();
+    site.write("content/pages/about/page.md","# *About **our** coast*\n\n**Wind *and* tide** near [home](/).\n\n## ***Readings***\n\n*See **[logs](/)** and `*`*");
+    site.cli(&["build"]);
+    let html = site.read("public/about/index.html");
+    for expected in [
+        "About our coast",
+        "Wind and tide near home.",
+        "<strong>Wind <em>and</em> tide</strong>",
+        "<strong><em>Readings</em></strong>",
+        "page-about--readings",
+        "<em>See <strong><a",
+        "<code>*</code></em>",
+    ] {
+        assert!(html.contains(expected), "{expected}");
+    }
+}

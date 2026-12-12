@@ -1,5 +1,6 @@
 //! The original Markdown model. See [extended] for the grammar used by the publisher.
 pub mod extended;
+mod styles;
 #[cfg(test)]
 #[path = "tests/markdown.rs"]
 mod tests;
@@ -322,44 +323,25 @@ fn legacy_link_target(input: &str) -> Option<(&str, &str)> {
     let end = input.find([')', '\n'])?;
     (end > 0 && input.as_bytes()[end] == b')').then(|| (&input[..end], &input[end + 1..]))
 }
-fn style_end(tail: &str, delim: &str) -> Option<usize> {
-    let mut pos = 0;
-    while pos < tail.len() {
-        let n = tail[pos..].find([delim.as_bytes()[0] as char, '`', '['])?;
-        pos += n;
-        if tail[pos..].starts_with(delim)
-            && pos > 0
-            && (delim == "~~" || !tail[..pos].ends_with(char::is_whitespace))
-        {
-            return Some(pos);
-        }
-        match tail.as_bytes()[pos] {
-            b'`' => {
-                pos += 1;
-                if let Some(n) = code_end(&tail[pos..]) {
-                    pos += n + 1
-                }
+fn style_pairs(source: &str) -> styles::Pairs {
+    let mut skip_until = 0;
+    styles::pairs(source, |pos| {
+        if source.as_bytes()[pos] == b'[' && pos >= skip_until && !source[..pos].ends_with('!') {
+            let tail = &source[pos + 1..];
+            if let Some((label, target)) = link_bounds(tail) {
+                return label.len() + target.len() + 4;
             }
-            b'[' => {
-                let image = tail[..pos].ends_with('!');
-                pos += 1;
-                if !image && let Some((label, target)) = link_bounds(&tail[pos..]) {
-                    pos += label.len() + target.len() + 3
-                }
-            }
-            _ => pos += 1,
+            skip_until = pos + 1 + tail.find([']', '\n']).unwrap_or(tail.len());
         }
-    }
-    None
+        1
+    })
 }
 fn inlines(s: &str, mut line: usize, depth: usize) -> Result<Vec<Inline>, String> {
     if depth > 16 {
         return Err(format!("line {line}: inline nesting exceeds 16 levels"));
     }
     let mut out = Vec::new();
-    // Forward parsing skips complete code spans and links. After an unsuccessful
-    // search the same suffix cannot supply a closer for a later opening marker.
-    let mut exhausted_styles = [false; 3];
+    let styles = style_pairs(s);
     let mut skip_brackets_until = 0;
     let (mut plain, mut pos) = (0, 0);
     while let Some(off) = s[pos..].find(['`', '[', '*', '~']) {
@@ -391,28 +373,14 @@ fn inlines(s: &str, mut line: usize, depth: usize) -> Result<Vec<Inline>, String
                     line,
                 },
             ));
-        } else {
-            for (index, d) in ["**", "~~", "*"].into_iter().enumerate() {
-                if !exhausted_styles[index]
-                    && let Some(tail) = rest.strip_prefix(d)
-                    && (d == "~~" || !tail.starts_with(char::is_whitespace))
-                {
-                    let Some(n) = style_end(tail, d) else {
-                        exhausted_styles[index] = true;
-                        continue;
-                    };
-                    let inner = inlines(&tail[..n], line, depth + 1)?;
-                    matched = Some((
-                        n + 2 * d.len(),
-                        match d {
-                            "**" => Inline::Strong(inner),
-                            "~~" => Inline::Strike(inner),
-                            _ => Inline::Emphasis(inner),
-                        },
-                    ));
-                    break;
-                }
-            }
+        } else if let Some(&(style, close)) = styles.get(&i) {
+            let inner = inlines(&s[i + style.width()..close], line, depth + 1)?;
+            let node = match style {
+                styles::Style::Strong => Inline::Strong(inner),
+                styles::Style::Strike => Inline::Strike(inner),
+                styles::Style::Emphasis => Inline::Emphasis(inner),
+            };
+            matched = Some((close + style.width() - i, node));
         }
         if let Some((len, node)) = matched {
             if plain < i {
