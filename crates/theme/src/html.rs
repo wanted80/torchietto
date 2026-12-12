@@ -167,14 +167,17 @@ fn document_url<'a>(target: &'a str, base: &str, route: &str) -> Cow<'a, str> {
 }
 
 fn heading_id(prefix: &str, label: &str, counts: &mut BTreeMap<String, usize>) -> String {
-    let slug = torchietto_model::tag_slug(label).unwrap_or_else(|_| {
-        // Preserve distinct symbol-only labels, including emoji.
-        let mut symbols = String::new();
-        for symbol in label.chars() {
-            let _ = write!(symbols, "_{:x}", u32::from(symbol));
-        }
-        symbols
-    });
+    let slug = torchietto_model::tag_slug(label)
+        .ok()
+        .filter(|slug| slug.chars().any(char::is_alphanumeric))
+        .unwrap_or_else(|| {
+            // Preserve distinct symbol-only labels, including emoji.
+            let mut symbols = String::new();
+            for symbol in label.chars() {
+                let _ = write!(symbols, "_{:x}", u32::from(symbol));
+            }
+            symbols
+        });
     // Double hyphens separate the item, heading text and optional occurrence number.
     let mut id = format!("{prefix}--{slug}");
     let count = counts.entry(slug).or_default();

@@ -5,13 +5,15 @@ use std::fs;
 fn heading_menu_links_to_body_headings_on_detail_pages() {
     let site = Site::journal();
     let source = format!("{ARTICLE}/article.md");
-    let body = "# Marée & **tide**\n\n## [North](/about/)\n\n> ### Marée & *tide*\n\n# Marée & tide 2\n\n# 🌊\n\n# ![](cover.webp)";
+    let body = "# Marée & **tide**\n\n## [North](/about/)\n\n> ### Marée & *tide*\n\n# Marée & tide 2\n\n# 🌊\n\n# ☀️\n\n# ❤️\n\n# ![](cover.webp)";
     let sections = [
         ("marée-tide", "Marée &amp; tide"),
         ("north", "North"),
         ("marée-tide--2", "Marée &amp; tide"),
         ("marée-tide-2", "Marée &amp; tide 2"),
         ("_1f30a", "🌊"),
+        ("_2600_fe0f", "☀️"),
+        ("_2764_fe0f", "❤️"),
     ];
     let article = "public/articles/tide-tables/index.html";
     let menu = "class=\"heading-menu\"";
