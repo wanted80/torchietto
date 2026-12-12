@@ -22,6 +22,10 @@ The authoring workflow uses the native executable. Container configuration belon
 
 The root executable delegates to `crates/native` for process, filesystem and network operations. `crates/model` handles Markdown, slugs, routes and the JSON used by tooling. `crates/theme` compiles templates and renders escaped output. Both portable libraries build for bare metal with `core` and `alloc`. The native build script embeds the starter workspace and default theme. The native layer reads site settings and Markdown front matter directly with the same `toml` crate that Cargo uses, with only parsing enabled. Its locked dependencies in `vendor/` support offline builds.
 
+Inside `crates/native/src/`, `cli.rs` handles argument parsing and results, and `authoring.rs` creates workspaces and drafts. `catalog/` separates discovery, site configuration, metadata and link data. `publication/` builds template views, renders pages, validates paths and references, and activates staged output. The preview server freezes a validated publication into a private file.
+
+In `crates/theme/src/`, `parser.rs` constructs template nodes and `compiler.rs` checks them against `schema.rs`. The compiler counts the longest include chain, including shared partials. The limit is 32 templates including the entry point. `render.rs` expands the checked templates. `shell.rs` validates where `head` appears before and after expansion.
+
 Dependabot checks direct and transitive Cargo dependencies weekly. On a Cargo update PR, run `cargo vendor --locked vendor` in the development container and commit the refreshed `vendor/` directory on the same branch. CI builds that snapshot offline.
 
 Run the workspace checks in [AGENTS.md](AGENTS.md). `cargo test --workspace` checks Cargo’s resolved build, development and runtime dependencies, runs the CLI against isolated sites, and exercises the type boundaries with compile-fail tests. The CLI and browser suites share the journal in `tests/fixtures/journal/`.
@@ -37,7 +41,8 @@ cargo bench --locked --offline --bench publication
 The mutation check inserts faults into a temporary checkout. Each named regression must pass before its edit and fail afterward. The Linux suite also verifies that losing preview counters or adding an uncovered executable line fails the coverage gate.
 
 `cargo xtask coverage` requires 100% executable Rust line coverage for the CLI, model, renderer and native publisher on the development container’s Linux target. It merges unit and integration test profiles and separately checks the counters from the terminated preview server. Read `target/coverage/report.txt` for the per-file totals, `lines.txt` for individual lines and `coverage.lcov` for tooling.
-The benchmark reports median elapsed time over seven clean builds and seven one-file theme edits on the demo.
+
+The benchmark reports medians over seven clean builds and seven one-file theme edits on the demo. It also builds three fresh sites with 1,000 articles, 50 pages and 33 tags each. `large_catalog_ms` excludes fixture generation. `large_peak_rss_kib` reports the largest Linux `VmHWM` sample across those builds, or `null` when unavailable. The 2 ms sampling interval can miss the final peak. Compare runs on the same machine and filesystem.
 
 ## Browser regressions
 

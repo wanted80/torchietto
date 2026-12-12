@@ -51,8 +51,12 @@ Run `torchietto init` in your site's source directory. It creates `content/artic
 
 Preview serves a private snapshot. Each valid edit reloads the open page. An invalid edit displays its diagnostic in the browser and terminal while the last valid snapshot stays available. Run `torchietto build` when you want to write `public/` for deployment.
 
+A build validates the site before writing a separate staging directory. A failed validation or staging write leaves the previous publication in place. During activation, Torchietto renames the old output to `.torchietto-previous` and moves the staged tree to `public/`. Readers can briefly see a missing directory between those renames. Deploy after the build succeeds.
+
+If the process stops between renames, the next `torchietto build` restores the previous tree before validation. Leave `.torchietto-previous` and `.torchietto-stage` in place for recovery. This handles interrupted builds. Power loss, disk failure and external changes to the output can still cause data loss. Keep your sources backed up.
+
 Copy [the Pages example](examples/github-pages.yml) into your content repository as `.github/workflows/pages.yml`. It installs the version in `TORCHIETTO_VERSION` from crates.io with locked dependencies. To upgrade, set it to the published version you want. To use the setup action with this example, replace the `Install Torchietto from crates.io` step with the setup step above.
 
-Set `site/config.toml`'s URL to your Pages origin plus repository path, or to your custom domain. Select GitHub Actions as the Pages source. Pull requests validate and build. A successful main build deploys `public/`. Source visibility and Pages visibility are configured separately on GitHub.
+Set `site/config.toml`'s URL to your Pages origin plus repository path, or to your custom domain. Select GitHub Actions as the Pages source. Pull requests validate and build. The deploy job checks that its commit is still at the tip of `main` before publishing `public/`. Source visibility and Pages visibility are configured separately on GitHub.
 
 For any other static host, publish the contents of `public/` and configure its custom error page as `404.html`. The default HTML includes a restrictive CSP. To let the host supply that policy, set `csp = false` at the top level of `site/config.toml` and configure the response headers on the host.
