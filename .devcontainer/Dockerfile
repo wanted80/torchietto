@@ -1,4 +1,4 @@
-FROM rust:1.100.1@sha256:81a87d0b3d296888fc77f27fa8cd09a17b211a77f029254cbd6e67d148ec4539 AS base
+FROM rust:1.100.1@sha256:df62ac7989cb1de3fe91497ed50fdb5148534baafcb75bdabef0a5f7b965f7a2 AS base
 WORKDIR /work
 RUN rustup component add clippy rustfmt llvm-tools-preview && rustup target add thumbv7em-none-eabi
 RUN useradd --create-home --uid 1000 --shell /bin/bash dev
