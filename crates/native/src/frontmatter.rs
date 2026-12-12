@@ -34,11 +34,18 @@ pub(crate) fn split(source: &str) -> Result<Option<Header<'_>>> {
 }
 
 #[derive(Default)]
-pub(crate) struct FieldLines(BTreeMap<String, usize>);
+pub(crate) struct FieldLines {
+    fields: BTreeMap<String, usize>,
+    newlines: Vec<usize>,
+}
 
 impl FieldLines {
+    pub(crate) fn at(&self, byte: usize, detail: impl std::fmt::Display) -> String {
+        let line = 1 + self.newlines.partition_point(|&offset| offset < byte);
+        format!("line {line}: {detail}")
+    }
     pub(crate) fn error(&self, field: &str, detail: String) -> String {
-        match self.0.get(field) {
+        match self.fields.get(field) {
             Some(line) => format!("line {line}: {detail}"),
             None => detail,
         }
@@ -64,14 +71,17 @@ fn parse_table(input: &str, first: usize) -> Result<DeTable<'_>> {
 
 pub(crate) fn site_config(input: &str) -> Result<(DeTable<'_>, FieldLines)> {
     let table = parse_table(input, 1)?;
-    let mut lines = FieldLines::default();
+    let mut lines = FieldLines {
+        newlines: input.match_indices('\n').map(|(i, _)| i).collect(),
+        ..FieldLines::default()
+    };
     for key in table.keys() {
         let line = source_line(input, key.span().start, 1);
         let name = key.get_ref().as_ref();
         if !crate::catalog::CONFIG_KEYS.contains(&name) {
             return Err(format!("line {line}: unknown field '{name}'"));
         }
-        lines.0.insert(name.to_owned(), line);
+        lines.fields.insert(name.to_owned(), line);
     }
     Ok((table, lines))
 }
@@ -140,7 +150,7 @@ impl Header<'_> {
                 }
                 _ => return Err(format!("line {at}: unknown field '{name}'")),
             }
-            lines.0.insert(name.into_owned(), at);
+            lines.fields.insert(name.into_owned(), at);
         }
         Ok(fields)
     }

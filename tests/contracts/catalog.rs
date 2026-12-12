@@ -400,3 +400,58 @@ fn duplicate_article_slug_is_rejected_before_creating_a_dated_draft() {
     assert!(!site.root().join("content/articles/2025").exists());
     assert_eq!(snapshot(site.root()), before);
 }
+
+#[test]
+fn nested_configuration_errors_point_at_the_failing_value() -> Result<(), Box<dyn std::error::Error>>
+{
+    let site = Site::journal();
+    let cfg = "site/config.toml";
+    let original = site.read(cfg);
+    let common = original.split_once("[home]").expect("home table").0;
+    for (prefix, tail, problem) in [
+        ("[home]\narticles=1\n", "tags=0", "home.tags"),
+        ("[home]\narticles=1\n", "extra=true", "unknown field"),
+        ("[home]\n", "articles=1", "missing field"),
+        ("[csp]\n", "img-src=0", "array of origins"),
+        ("[csp]\nimg-src=[\n", "123]", "string for an origin"),
+        (
+            "[csp]\nimg-src=[\n'https://ok.example',\n",
+            "'http://invalid.example']",
+            "HTTPS URL",
+        ),
+        (
+            "[[profiles]]\nurl='https://example.net'\n",
+            "icon='wrong'",
+            "unknown profile icon",
+        ),
+        (
+            "[[profiles]]\nurl='https://example.net'\n",
+            "label='  '",
+            "trimmed",
+        ),
+        (
+            "[[profiles]]\nlabel='Été'\n",
+            "url='http://example.net'",
+            "HTTPS URL",
+        ),
+    ] {
+        let head = if prefix.starts_with("[home]") {
+            common
+        } else {
+            &original
+        };
+        let source = format!("{head}{prefix}{tail}\n");
+        site.write(cfg, source.replace('\n', "\r\n"));
+        let error = site.expect_status(&["validate"], 1);
+        let error = error.get("error")?;
+        let line = if problem == "missing field" {
+            head.lines().count() + 1
+        } else {
+            source.lines().count()
+        };
+        assert_eq!(error.get("line")?.natural()?, line, "{error:?}");
+        assert!(error.get("path")?.text()?.replace('\\', "/").ends_with(cfg));
+        assert!(error.get("detail")?.text()?.contains(problem), "{error:?}");
+    }
+    Ok(())
+}
