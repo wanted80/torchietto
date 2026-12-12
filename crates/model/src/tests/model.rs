@@ -100,3 +100,32 @@ fn json_reports_a_separate_line_for_trailing_data() {
         Some("line 2: trailing data")
     );
 }
+
+#[test]
+fn absolute_paths_respect_the_deployment_boundary() -> Result<(), String> {
+    for (base, path, local) in [
+        ("", "/site", Some("/site")),
+        ("/site", "/site", Some("/")),
+        ("/site", "/%73ite", Some("/")),
+        ("/site", "/other/../site", Some("/")),
+        ("/site/nested", "/site", None),
+        ("/site/nested", "/%73ite/nested/page", Some("/page")),
+        ("/café", "/caf%C3%A9/page/", Some("/page/")),
+        ("/site", "/other/../site/index.html", Some("/index.html")),
+        ("/site", "/other//../site/", None),
+        ("/site", "/sites//", None),
+        ("/site", "/archive/https://example.org/a", None),
+    ] {
+        assert_eq!(path_in_deployment(path, base)?.as_deref(), local, "{path}");
+    }
+    for path in [
+        "/site//a",
+        "/%73ite//a",
+        "/site/%2e%2e/offsite",
+        "/other/%zz",
+        "/%2e%2e",
+    ] {
+        assert!(path_in_deployment(path, "/site").is_err(), "{path}");
+    }
+    Ok(())
+}

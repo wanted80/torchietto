@@ -174,13 +174,61 @@ pub fn decode(s: &str) -> Result<String, String> {
     }
     String::from_utf8(bytes).map_err(|_| "path must be UTF-8".into())
 }
-/// Resolve percent escapes and dot segments into a root-relative path, rejecting traversal above the root.
-pub fn normalized_path(path: &str) -> Result<String, String> {
+/// Resolve an absolute path on the deployment's origin. Return a site-relative
+/// path for local references and `None` for other applications on the host.
+/// The base is the path returned by [`checked_url`].
+pub fn path_in_deployment(path: &str, base: &str) -> Result<Option<String>, String> {
+    // Compare whole segments before collapsing dot segments. An encoded
+    // spelling of the base has exactly the same traversal boundary.
+    fn under<'a>(mut path: &'a str, base: &str) -> Result<Option<&'a str>, String> {
+        for expected in base.split('/').skip(1) {
+            let Some(rest) = path.strip_prefix('/') else {
+                return Ok(None);
+            };
+            let (part, suffix) = rest.split_at(rest.find('/').unwrap_or(rest.len()));
+            if part != expected && decode(part)? != decode(expected)? {
+                return Ok(None);
+            }
+            path = suffix;
+        }
+        Ok(Some(path))
+    }
+
+    // A reference starting inside the site must stay inside it. Resolve its
+    // suffix independently so a parent segment cannot escape the base.
+    if let Some(local) = under(path, base)? {
+        return normalized_path(local).map(Some);
+    }
+    // Dot segments and alternate percent encodings can also lead into the
+    // site. Preserve empty segments until the deployment boundary is known.
+    let origin_path = resolve_path(path)?;
+    let Some(local) = under(&origin_path, base)? else {
+        return Ok(None);
+    };
+    check_segments(path)?;
+    Ok(Some(if local.is_empty() {
+        "/".into()
+    } else {
+        local.into()
+    }))
+}
+
+fn check_segments(path: &str) -> Result<(), String> {
     if path.contains("//") {
         return Err("empty internal path segment".into());
     }
+    Ok(())
+}
+
+/// Resolve percent escapes and dot segments into a root-relative path, rejecting traversal above the root.
+pub fn normalized_path(path: &str) -> Result<String, String> {
+    check_segments(path)?;
+    resolve_path(path)
+}
+
+fn resolve_path(path: &str) -> Result<String, String> {
     let mut parts = Vec::new();
-    for raw in path.split('/').filter(|s| !s.is_empty()) {
+    for raw in path.strip_prefix('/').unwrap_or(path).split_terminator('/') {
         match decode(raw)?.as_str() {
             "." => {}
             ".." => {

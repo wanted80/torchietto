@@ -9,7 +9,7 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     path::Path,
 };
-use torchietto_model::{encoded_path, normalized_path};
+use torchietto_model::{encoded_path, normalized_path, path_in_deployment};
 
 pub(super) fn check<'a>(
     paths: impl Iterator<Item = &'a PublicationPath>,
@@ -65,7 +65,7 @@ fn validate_reference(
     if t.is_empty() {
         return Ok(());
     }
-    let logical = if let Some((scheme, rest)) = torchietto_model::http_url_parts(t) {
+    let norm = if let Some((scheme, rest)) = torchietto_model::http_url_parts(t) {
         let (host, path) = rest.split_at(rest.find('/').unwrap_or(rest.len()));
         let origin = c.url.origin();
         let site = torchietto_model::authority(origin.trim_start_matches("https://"), 443);
@@ -79,28 +79,15 @@ fn validate_reference(
             return Ok(());
         }
         let path = if path.is_empty() { "/" } else { path };
-        let base = normalized_path(c.url.base())?;
-        let base = base.trim_end_matches('/');
-        let origin_path = normalized_path(path)?;
-        if let Some(raw) = path
-            .strip_prefix(c.url.base())
-            .filter(|s| s.starts_with('/'))
-        {
-            normalized_path(raw)?;
-        }
-        let Some(trimmed) = origin_path
-            .strip_prefix(base)
-            .filter(|s| s.is_empty() || s.starts_with('/'))
-        else {
+        let Some(local) = path_in_deployment(path, c.url.base())? else {
             return Ok(());
         };
-        trimmed.to_owned()
+        local
     } else if t.starts_with('/') {
-        t.into()
+        normalized_path(t)?
     } else {
-        format!("{route}{t}")
+        normalized_path(&format!("{route}{t}"))?
     };
-    let norm = normalized_path(&logical)?;
     if !targets.contains(&norm)
         || (kind == "image"
             && (norm.ends_with('/')

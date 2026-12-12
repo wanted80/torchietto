@@ -554,3 +554,39 @@ fn literal_markers_survive_in_page_metadata_and_body() {
         assert!(html.contains(expected), "{expected}");
     }
 }
+
+#[test]
+fn absolute_links_only_apply_publication_rules_inside_the_deployment() {
+    let site = Site::journal();
+    let source = "content/pages/about/page.md";
+    for path in [
+        "/archive/https://other.example/a",
+        "/notes-archive/one//two",
+        "/archive//../notes/other//app",
+    ] {
+        let url = format!("https://example.org{path}");
+        site.write_body(source, &format!("[Archive]({url})"));
+        site.cli(&["build"]);
+        assert!(
+            site.read("public/about/index.html")
+                .contains(&format!(r#"href="{url}""#))
+        );
+    }
+
+    let public = site.root().join("public");
+    let before = snapshot(&public);
+    for (path, message) in [
+        ("/notes/about//", "empty internal path segment"),
+        ("/%6eotes/about//", "empty internal path segment"),
+        ("/archive/../notes/about//", "empty internal path segment"),
+        ("/notes/%2e%2e/archive", "traverses above root"),
+        ("/%6eotes/../archive", "traverses above root"),
+        ("/archive/%2f", "invalid path segment"),
+        ("/archive/../notes/missing/", "unresolved internal link"),
+    ] {
+        site.write_body(source, &format!("[Link](https://example.org{path})"));
+        let error = site.error(&["build"]);
+        assert!(error.contains(message), "{path}: {error}");
+        assert_eq!(snapshot(&public), before);
+    }
+}
