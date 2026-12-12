@@ -93,36 +93,44 @@ fn release_retries_keep_the_tagged_toolchain_when_upstream_stable_moves() {
 #[test]
 #[cfg(unix)]
 fn pages_deploys_only_the_current_successful_revision() -> Result<(), Box<dyn std::error::Error>> {
-    let workflow = include_str!("../.github/workflows/pages.yml");
-    let (_, deploy) = workflow
-        .split_once("\n  deploy:")
-        .ok_or("missing deploy job")?;
-    let (guard, action) = deploy
-        .split_once("      - id: deploy")
-        .ok_or("missing deploy step")?;
-    assert!(guard.contains("group: github-pages"));
-    assert!(guard.contains("CANDIDATE: ${{ github.event.workflow_run.head_sha }}"));
-    assert!(action.contains("if: steps.revision.outputs.current == 'true'"));
-    let (_, script) = guard
-        .split_once("        run: |\n")
-        .ok_or("missing revision check")?;
-    let script = format!(
-        "set -e\ngh() {{ [[ \"$*\" = 'api repos/test/site/git/ref/heads/main --jq .object.sha' ]] && [[ -n \"$MAIN\" ]] && echo \"$MAIN\"; }}\n{script}"
-    );
-    for (head, success, result) in [
-        ("new", true, "current=true"),
-        ("newer", true, ""),
-        ("", false, ""),
+    for (workflow, candidate) in [
+        (
+            include_str!("../.github/workflows/pages.yml"),
+            "github.event.workflow_run.head_sha",
+        ),
+        (include_str!("../examples/github-pages.yml"), "github.sha"),
     ] {
-        let run = std::process::Command::new("bash")
-            .args(["-c", &script])
-            .env("MAIN", head)
-            .env("CANDIDATE", "new")
-            .env("GITHUB_REPOSITORY", "test/site")
-            .env("GITHUB_OUTPUT", "/dev/stdout")
-            .output()?;
-        assert_eq!(run.status.success(), success);
-        assert_eq!(std::str::from_utf8(&run.stdout)?.trim(), result);
+        let (_, deploy) = workflow
+            .split_once("\n  deploy:")
+            .ok_or("missing deploy job")?;
+        let (guard, action) = deploy
+            .split_once("      - id: deploy")
+            .ok_or("missing deploy step")?;
+        assert!(guard.contains("group: github-pages"));
+        assert!(guard.contains("contents: read"));
+        assert!(guard.contains(&format!("CANDIDATE: ${{{{ {candidate} }}}}")));
+        assert!(action.contains("if: steps.revision.outputs.current == 'true'"));
+        let (_, script) = guard
+            .split_once("        run: |\n")
+            .ok_or("missing revision check")?;
+        let script = format!(
+            "set -e\ngh() {{ [[ \"$*\" = 'api repos/test/site/git/ref/heads/main --jq .object.sha' ]] && [[ -n \"$MAIN\" ]] && echo \"$MAIN\"; }}\n{script}"
+        );
+        for (head, success, result) in [
+            ("new", true, "current=true"),
+            ("newer", true, ""),
+            ("", false, ""),
+        ] {
+            let run = std::process::Command::new("bash")
+                .args(["-c", &script])
+                .env("MAIN", head)
+                .env("CANDIDATE", "new")
+                .env("GITHUB_REPOSITORY", "test/site")
+                .env("GITHUB_OUTPUT", "/dev/stdout")
+                .output()?;
+            assert_eq!(run.status.success(), success);
+            assert_eq!(std::str::from_utf8(&run.stdout)?.trim(), result);
+        }
     }
     Ok(())
 }
