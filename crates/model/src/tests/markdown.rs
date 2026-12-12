@@ -22,7 +22,10 @@ fn incomplete_inline_markers_remain_literal() {
     for tail in ["x`", "![a]", "[incomplete", "*"] {
         assert!(style_pairs(&format!("**{tail}")).is_empty(), "{tail}");
     }
-    assert!(inlines("nested", 3, 17).is_err_and(|error| error.contains("line 3: inline nesting")));
+    assert!(
+        inlines("nested", 3, 17)
+            .is_err_and(|error| error.line == Some(3) && error.detail.contains("inline nesting"))
+    );
 }
 
 #[test]
@@ -48,7 +51,7 @@ fn parses_source_blocks_and_rejects_an_invalid_target_at_each_boundary() -> Resu
 }
 
 #[test]
-fn an_unmatched_style_opener_remains_text_after_a_complete_span() -> Result<(), String> {
+fn an_unmatched_style_opener_remains_text_after_a_complete_span() -> Result<(), SourceError> {
     let nodes = inlines("**first** tail *unfinished", 1, 0)?;
     assert!(
         matches!(nodes.as_slice(), [Inline::Strong(_),Inline::Text(text)] if text==" tail *unfinished")
@@ -91,6 +94,35 @@ fn both_models_infer_plain_text_from_nested_styles() -> Result<(), String> {
     ] {
         Document::parse(text)?;
         extended::Document::parse(text)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn detailed_errors_retain_header_offsets_and_legacy_messages() -> Result<(), String> {
+    for (source, line) in [
+        (" \t", None),
+        ("Title\r\n\r\n### skip", Some(6)),
+        ("α\n[link](bad%xx)", Some(5)),
+        ("```rs", Some(4)),
+    ] {
+        let legacy = Document::parse_detailed(source, 3).err();
+        let mut budget = 4096;
+        let current = extended::Document::parse_detailed(source, 3, &mut budget).err();
+        assert_eq!(legacy, current);
+        let Some(current) = current else {
+            return Err("invalid source accepted".into());
+        };
+        assert_eq!(current.line, line);
+        assert_eq!(
+            Document::parse_after(source, 3).err(),
+            Some(current.to_string())
+        );
+        assert_eq!(
+            extended::Document::parse_after(source, 3).err(),
+            Some(current.to_string())
+        );
+        assert_eq!(budget, 4096);
     }
     Ok(())
 }

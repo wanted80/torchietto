@@ -3,6 +3,8 @@
 extern crate alloc;
 pub mod json;
 pub mod markdown;
+mod source_error;
+pub use source_error::SourceError;
 
 use alloc::{
     format,

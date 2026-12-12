@@ -4,6 +4,8 @@ mod styles;
 #[cfg(test)]
 #[path = "tests/markdown.rs"]
 mod tests;
+use crate::SourceError;
+use alloc::string::ToString;
 use alloc::{format, string::String, vec::Vec};
 
 /// A parsed Markdown document in source order.
@@ -67,11 +69,17 @@ fn plain_text(nodes: &[Inline]) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-fn normalize_source(source: &str) -> String {
-    source.replace("\r\n", "\n").replace(
+fn normalize_source(source: &str) -> Result<String, SourceError> {
+    if source.trim().is_empty() {
+        return Err(SourceError {
+            line: None,
+            detail: "Markdown must contain text".into(),
+        });
+    }
+    Ok(source.replace("\r\n", "\n").replace(
         ['\r', '\x0b', '\x0c', '\u{85}', '\u{2028}', '\u{2029}'],
         "\n",
-    )
+    ))
 }
 
 fn fence(s: &str) -> Option<&str> {
@@ -87,11 +95,11 @@ fn heading(s: &str) -> Option<(u8, &str)> {
     ((1..=3).contains(&n) && s[n..].starts_with([' ', '\t']))
         .then(|| (n as u8, s[n..].trim_start_matches([' ', '\t'])))
 }
-fn advance_heading(previous: &mut u8, level: u8, line: usize) -> Result<(), String> {
+fn advance_heading(previous: &mut u8, level: u8, line: usize) -> Result<(), SourceError> {
     if level > *previous + 1 {
-        return Err(format!(
-            "line {line}: heading skips level {}",
-            *previous + 1
+        return Err(SourceError::at(
+            line,
+            format!("heading skips level {}", *previous + 1),
         ));
     }
     *previous = level;
@@ -118,10 +126,12 @@ impl Document {
     }
     /// Parse a body following a header and retain line numbers in the complete source file.
     pub fn parse_after(source: &str, header_lines: usize) -> Result<Self, String> {
-        if source.trim().is_empty() {
-            return Err("Markdown must contain text".into());
-        }
-        let source = normalize_source(source);
+        Self::parse_detailed(source, header_lines).map_err(|error| error.to_string())
+    }
+
+    /// Parse a body and retain a structured error relative to the complete file.
+    pub fn parse_detailed(source: &str, header_lines: usize) -> Result<Self, SourceError> {
+        let source = normalize_source(source)?;
         let lines: Vec<_> = source.split('\n').collect();
         let (mut i, mut previous) = (0, 0);
         let mut blocks = Vec::new();
@@ -136,7 +146,7 @@ impl Document {
                     .iter()
                     .position(|l| fence(l) == Some(""))
                     .ok_or_else(|| {
-                        format!("line {}: unclosed code fence", header_lines + start + 1)
+                        SourceError::at(header_lines + start + 1, "unclosed code fence")
                     })?
                     + i;
                 let code = lines[i..end].join("\n");
@@ -336,9 +346,9 @@ fn style_pairs(source: &str) -> styles::Pairs {
         1
     })
 }
-fn inlines(s: &str, mut line: usize, depth: usize) -> Result<Vec<Inline>, String> {
+fn inlines(s: &str, mut line: usize, depth: usize) -> Result<Vec<Inline>, SourceError> {
     if depth > 16 {
-        return Err(format!("line {line}: inline nesting exceeds 16 levels"));
+        return Err(SourceError::at(line, "inline nesting exceeds 16 levels"));
     }
     let mut out = Vec::new();
     let styles = style_pairs(s);
@@ -363,7 +373,10 @@ fn inlines(s: &str, mut line: usize, depth: usize) -> Result<Vec<Inline>, String
                 continue;
             };
             if label.trim().is_empty() || !valid_target(target) {
-                return Err(format!("line {line}: invalid Markdown link '{target}'"));
+                return Err(SourceError::at(
+                    line,
+                    format!("invalid Markdown link '{target}'"),
+                ));
             }
             matched = Some((
                 label.len() + target.len() + 4,

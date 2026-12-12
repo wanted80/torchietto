@@ -6,6 +6,8 @@ use destinations::Destinations;
 #[cfg(test)]
 #[path = "../tests/markdown_extended.rs"]
 mod tests;
+use crate::SourceError;
+use alloc::string::ToString;
 use alloc::{collections::BTreeMap, format, string::String, vec::Vec};
 
 const MAX_ATTRIBUTE_BYTES: usize = 5 * 1024 * 1024;
@@ -189,10 +191,17 @@ impl Document {
         header_lines: usize,
         remaining: &mut usize,
     ) -> Result<Self, String> {
-        if source.trim().is_empty() {
-            return Err("Markdown must contain text".into());
-        }
-        let source = normalize_source(source);
+        Self::parse_detailed(source, header_lines, remaining).map_err(|error| error.to_string())
+    }
+
+    /// Parse with a shared attribute budget and retain an error's original source line.
+    /// The budget is committed only after the entire document succeeds.
+    pub fn parse_detailed(
+        source: &str,
+        header_lines: usize,
+        remaining: &mut usize,
+    ) -> Result<Self, SourceError> {
+        let source = normalize_source(source)?;
         let allowance = (*remaining).min(MAX_ATTRIBUTE_BYTES);
         let mut available = allowance;
         let document = blocks::parse(&source, header_lines, &mut available)?;
@@ -421,7 +430,7 @@ fn charge_attributes(
     target: &str,
     title: Option<&str>,
     line: usize,
-) -> Result<(), String> {
+) -> Result<(), SourceError> {
     // Count each occurrence before allocating owned strings. HTML escaping
     // can expand these values further, so include its cost in the budget.
     let cost = target
@@ -437,7 +446,7 @@ fn charge_attributes(
         });
     *remaining = remaining
         .checked_sub(cost)
-        .ok_or_else(|| format!("line {line}: exceeds expanded Markdown link and image budget"))?;
+        .ok_or_else(|| SourceError::at(line, "exceeds expanded Markdown link and image budget"))?;
     Ok(())
 }
 
@@ -621,9 +630,9 @@ fn inlines(
     depth: usize,
     references: &References<'_>,
     remaining: &mut usize,
-) -> Result<Vec<Inline>, String> {
+) -> Result<Vec<Inline>, SourceError> {
     if depth > 16 {
-        return Err(format!("line {line}: inline nesting exceeds 16 levels"));
+        return Err(SourceError::at(line, "inline nesting exceeds 16 levels"));
     }
     let spans = InlineSpans::new(s, references);
     let mut out = Vec::new();
@@ -672,8 +681,9 @@ fn inlines(
             charge_attributes(remaining, target, title, line)?;
             let node = if image {
                 let Some(source) = ImageSource::parse(target) else {
-                    return Err(format!(
-                        "line {line}: invalid Markdown image source '{target}'"
+                    return Err(SourceError::at(
+                        line,
+                        format!("invalid Markdown image source '{target}'"),
                     ));
                 };
                 Inline::Image {
@@ -686,7 +696,10 @@ fn inlines(
                 let Some(link_target) =
                     LinkTarget::parse(target).filter(|_| !label.trim().is_empty())
                 else {
-                    return Err(format!("line {line}: invalid Markdown link '{target}'"));
+                    return Err(SourceError::at(
+                        line,
+                        format!("invalid Markdown link '{target}'"),
+                    ));
                 };
                 Inline::Link {
                     label: inlines(label, line, depth + 1, references, remaining)?,

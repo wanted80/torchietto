@@ -27,7 +27,7 @@ fn incomplete_inline_markers_remain_literal() {
     }
     assert!(
         inlines("nested", 3, 17, &references, &mut 100)
-            .is_err_and(|error| error.contains("line 3: inline nesting"))
+            .is_err_and(|error| error.line == Some(3) && error.detail.contains("inline nesting"))
     );
 }
 
@@ -193,7 +193,7 @@ fn parses_source_blocks_and_rejects_an_invalid_target_at_each_boundary() -> Resu
 }
 
 #[test]
-fn an_unmatched_style_opener_remains_text_after_a_complete_span() -> Result<(), String> {
+fn an_unmatched_style_opener_remains_text_after_a_complete_span() -> Result<(), SourceError> {
     let nodes = inlines(
         "**first** tail *unfinished",
         1,
