@@ -90,7 +90,7 @@ fn failed_initial_activation_does_not_create_a_publication() -> std::io::Result<
 fn rejects_staging_paths_that_are_regular_files()
 -> std::result::Result<(), Box<dyn std::error::Error>> {
     let dir = crate::workspace::TempDir::new()?;
-    crate::init(&dir.path)?;
+    crate::authoring::init(&dir.path)?;
     let site = validate(&dir.path)?;
     for name in [".torchietto-previous", ".torchietto-stage", "public"] {
         let path = dir.path.join(name);
@@ -110,7 +110,7 @@ fn publishing_a_validated_snapshot_succeeds_when_backup_cleanup_fails()
 -> std::result::Result<(), Box<dyn std::error::Error>> {
     use std::os::unix::fs::PermissionsExt;
     let dir = crate::workspace::TempDir::new()?;
-    crate::init(&dir.path)?;
+    crate::authoring::init(&dir.path)?;
     let site = validate(&dir.path)?;
     publish(&site)?;
     let old = dir.path.join("public/old");
@@ -130,7 +130,7 @@ fn publishing_a_validated_snapshot_succeeds_when_backup_cleanup_fails()
 fn staging_recovers_leftover_files_and_cleans_up_failed_activation()
 -> std::result::Result<(), Box<dyn std::error::Error>> {
     let dir = crate::workspace::TempDir::new()?;
-    crate::init(&dir.path)?;
+    crate::authoring::init(&dir.path)?;
     let site = validate(&dir.path)?;
     publish(&site)?;
     for name in [".torchietto-previous", ".torchietto-stage"] {

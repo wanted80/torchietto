@@ -14,7 +14,7 @@ fn watcher_ignores_tooling_and_tracks_optional_inputs() -> Result<()> {
     let _cleanup = DropGuard::new(&root, |p| {
         let _ = fs::remove_dir_all(p);
     });
-    crate::init(&root)?;
+    crate::authoring::init(&root)?;
     let original = stamp(&root)?;
     let bin = root.join("site/node_modules/.bin");
     at(&bin, fs::create_dir_all(&bin))?;
@@ -39,7 +39,7 @@ fn watcher_detects_edits_across_individually_valid_asset_trees() -> Result<()> {
     let _cleanup = DropGuard::new(&root, |p| {
         let _ = fs::remove_dir_all(p);
     });
-    crate::init(&root)?;
+    crate::authoring::init(&root)?;
     for dir in ["site/assets", "site/theme/assets"] {
         let dir = root.join(dir);
         at(&dir, fs::create_dir_all(&dir))?;
@@ -57,7 +57,7 @@ fn watcher_detects_edits_across_individually_valid_asset_trees() -> Result<()> {
 
 pub(super) fn fixture() -> Arc<Preview> {
     let dir = crate::workspace::TempDir::new().expect("valid test fixture");
-    crate::init(&dir.path).expect("valid test fixture");
+    crate::authoring::init(&dir.path).expect("valid test fixture");
     let site = Snapshot::freeze(validate_site(&dir.path).expect("valid test fixture"))
         .expect("valid test fixture");
     Arc::new(Preview {
@@ -98,7 +98,7 @@ fn watcher_retries_interleaved_edits_and_suppresses_duplicate_errors() {
     watch.complete(&preview, Ok(4), failed());
     assert_eq!(preview.state.lock().expect("preview state").revision, 2);
     let dir = crate::workspace::TempDir::new().expect("temporary authoring site");
-    crate::init(&dir.path).expect("initialize site");
+    crate::authoring::init(&dir.path).expect("initialize site");
     watch.complete(
         &preview,
         Ok(4),

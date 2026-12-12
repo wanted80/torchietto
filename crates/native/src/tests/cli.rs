@@ -1,5 +1,6 @@
 use super::*;
 use crate::workspace::TempDir;
+use std::time::UNIX_EPOCH;
 #[test]
 fn interrupted_markdown_draft_rolls_back_the_directory()
 -> std::result::Result<(), Box<dyn std::error::Error>> {

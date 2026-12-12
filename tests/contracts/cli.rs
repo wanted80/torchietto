@@ -399,3 +399,39 @@ fn preview_disallows_machine_output_and_validates_repeated_hosts() {
         .contains("invalid preview option")
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn non_utf8_arguments_report_usage_errors() {
+    use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
+    let site = Site::empty();
+    for json in [true, false] {
+        let mut command = Command::new(BIN);
+        command
+            .current_dir(site.root())
+            .args(["new", "page"])
+            .arg(OsStr::from_bytes(b"caf\xff"));
+        if json {
+            command.arg("--json");
+        }
+        let output = command.output().unwrap();
+        assert_eq!(output.status.code(), Some(2));
+        if json {
+            let response =
+                torchietto_model::json::parse(std::str::from_utf8(&output.stdout).unwrap())
+                    .unwrap();
+            assert_eq!(
+                response
+                    .get("error")
+                    .unwrap()
+                    .get("code")
+                    .unwrap()
+                    .text()
+                    .unwrap(),
+                "cli.invalid_arguments"
+            );
+        } else {
+            assert!(String::from_utf8_lossy(&output.stderr).contains("UTF-8"));
+        }
+    }
+}

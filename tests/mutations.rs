@@ -35,7 +35,7 @@ fn focused_tests_detect_application_regressions() -> std::io::Result<()> {
     let mut cases = vec![
         (
             cli,
-            "crates/native/src/lib.rs",
+            "crates/native/src/authoring.rs",
             "skipped.push(k.into())",
             "created.push(k.into())",
             "cli::terminal_workflow_and_usage_errors",
@@ -49,14 +49,14 @@ fn focused_tests_detect_application_regressions() -> std::io::Result<()> {
         ),
         (
             cli,
-            "crates/native/src/lib.rs",
+            "crates/native/src/cli.rs",
             "effective = true",
             "effective = false",
             "inspection_and_theme_inheritance",
         ),
         (
             cli,
-            "crates/native/src/lib.rs",
+            "crates/native/src/cli.rs",
             r#"format!("site/theme/{key}")"#,
             r#"format!("site/{key}")"#,
             "inspection_and_theme_inheritance",
@@ -70,7 +70,7 @@ fn focused_tests_detect_application_regressions() -> std::io::Result<()> {
         ),
         (
             native,
-            "crates/native/src/lib.rs",
+            "crates/native/src/authoring.rs",
             "let _ = fs::remove_dir_all(p);",
             "let _ = p;",
             "tests::interrupted_markdown_draft_rolls_back_the_directory",
