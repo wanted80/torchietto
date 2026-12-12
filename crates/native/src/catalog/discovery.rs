@@ -6,7 +6,7 @@ use crate::{
 use std::path::Path;
 use torchietto_model::valid_date;
 
-#[derive(Clone, Ord, PartialOrd, Eq, PartialEq)]
+#[derive(Debug, Clone, Ord, PartialOrd, Eq, PartialEq)]
 pub(crate) struct ArticleDate(String);
 impl ArticleDate {
     pub(crate) fn parse(date: String) -> Option<Self> {
@@ -16,6 +16,7 @@ impl ArticleDate {
         &self.0
     }
 }
+#[derive(Debug)]
 pub(crate) enum ContentKind {
     Article(ArticleDate),
     Page,

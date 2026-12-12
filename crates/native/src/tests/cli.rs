@@ -1,6 +1,20 @@
-use super::*;
+use super::{
+    arguments::{self, Command},
+    cli,
+    report::report,
+};
 use crate::workspace::TempDir;
+use crate::{
+    authoring::{draft, init, utc_date},
+    catalog::ContentKind,
+    fsutil::exclusive,
+    inspection::{SUBJECTS, inspect},
+};
 use std::time::UNIX_EPOCH;
+use torchietto_model::{
+    Slug,
+    json::{Json, object, strings},
+};
 #[test]
 fn interrupted_markdown_draft_rolls_back_the_directory()
 -> std::result::Result<(), Box<dyn std::error::Error>> {
@@ -73,4 +87,37 @@ fn terminal_output_covers_created_skipped_and_warned_publications() {
     ] {
         assert_eq!(report(cmd, false, Ok(value)), 0);
     }
+}
+
+#[test]
+fn command_parser_validates_options_without_opening_a_workspace() {
+    let args = [
+        "inspect",
+        "theme",
+        "--json",
+        "--template=layout.html",
+        "--effective",
+    ]
+    .map(String::from);
+    assert!(matches!(
+        arguments::parse(&args, true),
+        Ok(Command::Inspect {
+            subject: "theme",
+            filter: Some("layout.html"),
+            effective: true
+        })
+    ));
+    let args = ["preview", "--host=::1", "--port=0"].map(String::from);
+    assert!(matches!(
+        arguments::parse(&args, false),
+        Ok(Command::Preview {
+            host: "::1",
+            port: 0
+        })
+    ));
+    let args = ["new", "page", "--json", "about"].map(String::from);
+    assert!(matches!(
+        arguments::parse(&args, true),
+        Err(super::Failure(2, _))
+    ));
 }

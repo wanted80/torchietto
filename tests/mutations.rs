@@ -50,14 +50,14 @@ fn focused_tests_detect_application_regressions() -> std::io::Result<()> {
         ),
         (
             cli,
-            "crates/native/src/cli.rs",
+            "crates/native/src/cli/arguments.rs",
             "effective = true",
             "effective = false",
             "inspection_and_theme_inheritance",
         ),
         (
             cli,
-            "crates/native/src/cli.rs",
+            "crates/native/src/cli/dispatch.rs",
             r#"format!("site/theme/{key}")"#,
             r#"format!("site/{key}")"#,
             "inspection_and_theme_inheritance",
