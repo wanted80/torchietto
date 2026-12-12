@@ -1,4 +1,5 @@
 //! Strict JSON values and encoding for the CLI wire format.
+use crate::SourceError;
 use alloc::{
     collections::BTreeMap,
     format,
@@ -163,6 +164,11 @@ impl fmt::Display for Json {
 }
 /// Parse one JSON value, rejecting duplicate object keys and trailing data.
 pub fn parse(input: &str) -> Result<Json, String> {
+    parse_detailed(input).map_err(|error| error.to_string())
+}
+
+/// Parse a single JSON value and retain the failing source line.
+pub fn parse_detailed(input: &str) -> Result<Json, SourceError> {
     let mut p = Parser { rest: input };
     let result = p.value(0).and_then(|v| {
         p.space();
@@ -173,12 +179,12 @@ pub fn parse(input: &str) -> Result<Json, String> {
         }
     });
     result.map_err(|e| {
-        format!(
-            "line {}: {e}",
+        SourceError::at(
             1 + input[..input.len() - p.rest.len()]
                 .bytes()
                 .filter(|b| *b == b'\n')
-                .count()
+                .count(),
+            e,
         )
     })
 }

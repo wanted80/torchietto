@@ -87,3 +87,16 @@ fn routes_use_content_kind_and_preserve_existing_callers() -> Result<(), String>
     }
     Ok(())
 }
+
+#[test]
+fn json_reports_a_separate_line_for_trailing_data() {
+    let source = "\"é\"\n  extra";
+    assert_eq!(
+        json::parse_detailed(source).err(),
+        Some(SourceError::at(2, "trailing data"))
+    );
+    assert_eq!(
+        json::parse(source).err().as_deref(),
+        Some("line 2: trailing data")
+    );
+}
