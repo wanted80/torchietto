@@ -2,7 +2,9 @@
 pub mod extended;
 mod inline;
 mod styles;
+mod walk;
 use inline::{Grammar, Step};
+use walk::{Target, count, plain_text};
 #[cfg(test)]
 #[path = "tests/markdown.rs"]
 mod tests;
@@ -52,23 +54,6 @@ pub enum Inline {
         /// One-based source line containing the link.
         line: usize,
     },
-}
-
-fn plain_text(nodes: &[Inline]) -> String {
-    fn append(nodes: &[Inline], out: &mut String) {
-        for node in nodes {
-            match node {
-                Inline::Text(s) | Inline::Code(s) => out.push_str(s),
-                Inline::Emphasis(v)
-                | Inline::Strong(v)
-                | Inline::Strike(v)
-                | Inline::Link { label: v, .. } => append(v, out),
-            }
-        }
-    }
-    let mut text = String::new();
-    append(nodes, &mut text);
-    text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 fn normalize_source(source: &str) -> Result<String, SourceError> {
@@ -214,19 +199,6 @@ impl Document {
     }
     /// Count blocks, list items and inline nodes, including nested content.
     pub fn node_count(&self) -> usize {
-        fn count(ns: &[Inline]) -> usize {
-            ns.iter()
-                .map(|n| {
-                    1 + match n {
-                        Inline::Emphasis(v)
-                        | Inline::Strike(v)
-                        | Inline::Strong(v)
-                        | Inline::Link { label: v, .. } => count(v),
-                        _ => 0,
-                    }
-                })
-                .sum()
-        }
         self.blocks
             .iter()
             .map(|b| {
@@ -240,29 +212,15 @@ impl Document {
     }
     /// Collect link destinations and their one-based source lines in document order.
     pub fn links(&self) -> Vec<(&str, usize)> {
-        fn visit<'a>(nodes: &'a [Inline], out: &mut Vec<(&'a str, usize)>) {
-            for n in nodes {
-                match n {
-                    Inline::Link {
-                        label,
-                        target,
-                        line,
-                    } => {
-                        out.push((target, *line));
-                        visit(label, out)
-                    }
-                    Inline::Emphasis(v) | Inline::Strong(v) | Inline::Strike(v) => visit(v, out),
-                    _ => {}
-                }
-            }
-        }
         let mut out = Vec::new();
         for b in &self.blocks {
             match b {
-                Block::Paragraph(v) | Block::Heading(_, v) => visit(v, &mut out),
+                Block::Paragraph(v) | Block::Heading(_, v) => {
+                    walk::targets(v, Target::Link, &mut out)
+                }
                 Block::List(_, items) => {
                     for v in items {
-                        visit(v, &mut out)
+                        walk::targets(v, Target::Link, &mut out)
                     }
                 }
                 _ => {}

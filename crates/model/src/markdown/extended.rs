@@ -2,6 +2,7 @@
 mod blocks;
 mod destinations;
 use super::inline::{self, Grammar, Step};
+use super::walk::{self, Target, count};
 use super::{code_end, normalize_source, styles, valid_target};
 use destinations::Destinations;
 #[cfg(test)]
@@ -155,21 +156,7 @@ pub enum Inline {
 
 /// Extract inline text, including image descriptions, and collapse whitespace.
 pub fn plain_text(nodes: &[Inline]) -> String {
-    fn append(nodes: &[Inline], out: &mut String) {
-        for node in nodes {
-            match node {
-                Inline::Text(s) | Inline::Code(s) | Inline::Image { alt: s, .. } => out.push_str(s),
-                Inline::HardBreak => out.push(' '),
-                Inline::Emphasis(v)
-                | Inline::Strong(v)
-                | Inline::Strike(v)
-                | Inline::Link { label: v, .. } => append(v, out),
-            }
-        }
-    }
-    let mut text = String::new();
-    append(nodes, &mut text);
-    text.split_whitespace().collect::<Vec<_>>().join(" ")
+    walk::plain_text(nodes)
 }
 
 impl Document {
@@ -266,19 +253,6 @@ impl Document {
     ///
     /// Tight list paragraphs contribute their inline nodes without a paragraph wrapper.
     pub fn node_count(&self) -> usize {
-        fn count(ns: &[Inline]) -> usize {
-            ns.iter()
-                .map(|n| {
-                    1 + match n {
-                        Inline::Emphasis(v)
-                        | Inline::Strike(v)
-                        | Inline::Strong(v)
-                        | Inline::Link { label: v, .. } => count(v),
-                        _ => 0,
-                    }
-                })
-                .sum()
-        }
         fn count_block(block: &Block) -> usize {
             1 + match block {
                 Block::Paragraph(v) | Block::Heading(_, v) => count(v),
@@ -314,52 +288,28 @@ impl Document {
     }
     /// Collect link destinations and their one-based source lines in document order.
     pub fn links(&self) -> Vec<(&str, usize)> {
-        self.targets(false)
+        self.targets(Target::Link)
     }
 
     /// Collect image sources and their one-based source lines in document order.
     pub fn images(&self) -> Vec<(&str, usize)> {
-        self.targets(true)
+        self.targets(Target::Image)
     }
 
-    fn targets(&self, images: bool) -> Vec<(&str, usize)> {
-        fn visit<'a>(nodes: &'a [Inline], images: bool, out: &mut Vec<(&'a str, usize)>) {
-            for n in nodes {
-                match n {
-                    Inline::Link {
-                        label,
-                        target,
-                        line,
-                        ..
-                    } => {
-                        if !images {
-                            out.push((target.as_str(), *line));
-                        }
-                        visit(label, images, out)
-                    }
-                    Inline::Image { source, line, .. } if images => {
-                        out.push((source.as_str(), *line));
-                    }
-                    Inline::Emphasis(v) | Inline::Strong(v) | Inline::Strike(v) => {
-                        visit(v, images, out)
-                    }
-                    _ => {}
-                }
-            }
-        }
-        fn visit_blocks<'a>(blocks: &'a [Block], images: bool, out: &mut Vec<(&'a str, usize)>) {
+    fn targets(&self, kind: Target) -> Vec<(&str, usize)> {
+        fn visit_blocks<'a>(blocks: &'a [Block], kind: Target, out: &mut Vec<(&'a str, usize)>) {
             for block in blocks {
                 match block {
-                    Block::Paragraph(v) | Block::Heading(_, v) => visit(v, images, out),
-                    Block::Quote(children) => visit_blocks(children, images, out),
+                    Block::Paragraph(v) | Block::Heading(_, v) => walk::targets(v, kind, out),
+                    Block::Quote(children) => visit_blocks(children, kind, out),
                     Block::List(list) => {
                         for item in &list.items {
-                            visit_blocks(&item.blocks, images, out);
+                            visit_blocks(&item.blocks, kind, out);
                         }
                     }
                     Block::Table(table) => {
                         for cell in table.header.iter().chain(table.rows.iter().flatten()) {
-                            visit(cell, images, out);
+                            walk::targets(cell, kind, out);
                         }
                     }
                     _ => {}
@@ -367,7 +317,7 @@ impl Document {
             }
         }
         let mut out = Vec::new();
-        visit_blocks(&self.blocks, images, &mut out);
+        visit_blocks(&self.blocks, kind, &mut out);
         out
     }
 }
