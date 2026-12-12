@@ -3,6 +3,11 @@
     reason = "Test fixtures and simulated failures have explicit expected outcomes."
 )]
 use super::*;
+use super::{
+    activation::{activate, stage_publication},
+    views::date_label,
+};
+use std::{fs, mem::DropGuard};
 #[test]
 fn failed_activation_restores_previous_publication() -> std::io::Result<()> {
     let root = std::env::temp_dir().join(format!("torchietto-rollback-{}", std::process::id()));

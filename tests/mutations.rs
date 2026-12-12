@@ -126,7 +126,7 @@ fn focused_tests_detect_application_regressions() -> std::io::Result<()> {
         ),
         (
             native,
-            "crates/native/src/publication.rs",
+            "crates/native/src/publication/activation.rs",
             "at(backup, rename(backup, output))?",
             "let _ = backup;",
             "publication::tests::failed_activation_restores_previous_publication",
@@ -147,7 +147,7 @@ fn focused_tests_detect_application_regressions() -> std::io::Result<()> {
         ),
         (
             cli,
-            "crates/native/src/publication.rs",
+            "crates/native/src/publication/validation.rs",
             "crate::unicode_path::comparison_key(component_path)",
             "component_path.to_lowercase()",
             "regressions::rejects_canonically_equivalent_routes_and_asset_directories",

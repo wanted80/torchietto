@@ -77,7 +77,15 @@ impl Snapshot {
     }
     pub(super) fn from_files(
         base: String,
-        sources: BTreeMap<String, Blob>,
+        sources: impl IntoIterator<Item = (String, Blob)>,
+        storage: io::Result<(File, String)>,
+    ) -> Result<Self> {
+        Self::write_snapshot(base, &mut sources.into_iter(), storage)
+    }
+
+    fn write_snapshot(
+        base: String,
+        sources: &mut dyn Iterator<Item = (String, Blob)>,
         storage: io::Result<(File, String)>,
     ) -> Result<Self> {
         let decoded_base = decoded_path(&base).ok_or("invalid preview base path")?;

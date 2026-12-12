@@ -1,4 +1,6 @@
+use super::activation::publish_locked;
 use super::*;
+use std::{fs, mem::DropGuard};
 #[test]
 fn modified_asset_cancels_staging_and_keeps_published_files()
 -> std::result::Result<(), Box<dyn std::error::Error>> {
