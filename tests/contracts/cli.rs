@@ -505,3 +505,35 @@ fn json_errors_retain_source_locations_and_messages() -> Result<(), Box<dyn std:
     }
     Ok(())
 }
+
+#[test]
+fn json_formatted_errors_distinguish_front_matter_and_nested_assets()
+-> Result<(), Box<dyn std::error::Error>> {
+    let site = Site::journal();
+    let source = format!("{ARTICLE}/article.md");
+    let original = site.read(&source);
+    site.write(
+        &source,
+        "+++\r\ntags = [\r\n'é',\r\n42]\r\n+++\r\n# Title\r\n\r\nBody",
+    );
+    let response = site.expect_status(&["validate"], 1);
+    let error = response.get("error")?;
+    assert_eq!(error.get("path")?.text()?, source);
+    assert_eq!(error.get("line")?.natural()?, 4);
+    assert_eq!(error.get("detail")?.text()?, "expected a string in tags");
+    site.write(&source, original);
+    let cover = format!("{ARTICLE}/cover.webp");
+    site.write(&cover, "bad data");
+    let response = site.expect_status(&["validate"], 1);
+    let error = response.get("error")?;
+    assert!(
+        error
+            .get("path")?
+            .text()?
+            .replace('\\', "/")
+            .ends_with(&cover)
+    );
+    assert!(error.get("line").is_err());
+    assert!(error.get("message")?.text()?.contains(&source));
+    Ok(())
+}

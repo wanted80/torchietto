@@ -122,8 +122,8 @@ impl Config {
         let p = path(root, "site/config.toml")?;
         let source = text(&p, 16_384)?;
         let (values, lines) =
-            frontmatter::site_config(&source).map_err(|e| Diagnostic::at(p.display(), e))?;
-        Self::parse(&values, &lines).map_err(|e| Diagnostic::at(p.display(), e))
+            frontmatter::site_config(&source).map_err(|e| Diagnostic::source(p.display(), e))?;
+        Self::parse(&values, &lines).map_err(|e| e.with_path(p.display()))
     }
     fn parse(v: &DeTable<'_>, lines: &frontmatter::FieldLines) -> Result<Self> {
         let get = |k| -> Result<String> {

@@ -56,12 +56,8 @@ impl MarkdownBudget {
         if self.bytes > 33_554_432 {
             return Err(Diagnostic::at(source, "exceeds catalog Markdown budget"));
         }
-        let doc = Document::parse_with_attribute_budget(
-            data,
-            header_lines,
-            &mut self.attribute_bytes_left,
-        )
-        .map_err(|e| Diagnostic::at(source, e))?;
+        let doc = Document::parse_detailed(data, header_lines, &mut self.attribute_bytes_left)
+            .map_err(|e| Diagnostic::source(source, e))?;
         let count = doc.node_count();
         self.nodes += count;
         if count > 10_000 || self.nodes > 200_000 {
@@ -117,22 +113,23 @@ impl Catalog {
                 limits::MARKDOWN_BYTES + frontmatter::MAX_HEADER,
             )?;
             let markdown = data.trim_prefix('\u{feff}');
-            let header = frontmatter::split(markdown).map_err(|e| Diagnostic::at(&source, e))?;
+            let header =
+                frontmatter::split(markdown).map_err(|e| Diagnostic::source(&source, e))?;
             let (body, lines) = header.as_ref().map_or((markdown, 0), |h| (h.body, h.lines));
             let mut doc = budget.parse(&source, body, lines)?;
             let mut field_lines = frontmatter::FieldLines::default();
             let fields = match header {
                 Some(h) => h
                     .fields(content_kind, &mut field_lines)
-                    .map_err(|e| Diagnostic::at(&source, e))?,
+                    .map_err(|e| Diagnostic::source(&source, e))?,
                 None => frontmatter::ContentFields::default(),
             };
             let metadata = Metadata::parse(fields, &mut doc, &kind, &p, &files, &field_lines)
-                .map_err(|e| Diagnostic::at(&source, e))?;
+                .map_err(|e| e.with_path(&source))?;
             if let Some(order) = metadata.order
                 && (!orders.insert(order) || orders.len() > limits::MENU_PAGES)
             {
-                return Err(Diagnostic::at(
+                return Err(Diagnostic::source(
                     &source,
                     field_lines.error(
                         "menu_order",
@@ -145,7 +142,7 @@ impl Catalog {
                 let (first, count) = tags.entry(key).or_insert_with(|| (tag.clone(), 0));
                 if first != tag {
                     let (first, label) = (first.label(), tag.label());
-                    return Err(Diagnostic::at(
+                    return Err(Diagnostic::source(
                         &source,
                         field_lines.error(
                             "tags",

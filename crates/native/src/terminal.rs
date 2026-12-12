@@ -401,7 +401,7 @@ mod tests {
             &mut out,
             "error",
             RED,
-            &Diagnostic::at("C:\\work\\page.md", "line 5: invalid name 'pier'\x1b\n"),
+            &Diagnostic::at_line("C:\\work\\page.md", 5, "invalid name 'pier'\x1b\n"),
             false,
         );
         assert_eq!(
@@ -418,6 +418,11 @@ mod tests {
             false,
         );
         assert_eq!(out, "error: unreadable\n  --> Notes: winter/page.md\n");
+        let opaque = Diagnostic::at("Notes: winter/page.md", "line 7: literal message");
+        assert_eq!(
+            opaque.location(),
+            Some(("Notes: winter/page.md", None, "line 7: literal message"))
+        );
     }
 
     #[test]

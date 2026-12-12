@@ -1,64 +1,52 @@
 use std::{fmt, ops::Range};
+use torchietto_model::SourceError;
 
+/// Location offsets are recorded when adding context. Neither file names nor
+/// author-provided messages need to be parsed to recover a source location.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct Diagnostic {
     message: String,
-    location: Option<Location>,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-struct Location {
-    path: Range<usize>,
-    detail_start: usize,
+    path: Option<Range<usize>>,
     line: Option<usize>,
+    detail_start: usize,
 }
 
 impl Diagnostic {
     pub(crate) fn at(path: impl fmt::Display, detail: impl fmt::Display) -> Self {
-        let path = path.to_string();
-        let message = format!("{path}: {detail}");
-        let mut detail_start = path.len() + 2;
-        // Model and front matter parsers supply a line relative to the file.
-        let line = message[detail_start..]
-            .strip_prefix("line ")
-            .and_then(|tail| tail.split_once(": "))
-            .and_then(|(number, _)| {
-                let line = number.parse().ok()?;
-                detail_start += "line ".len() + number.len() + 2;
-                Some(line)
-            });
-        Self {
-            message,
-            location: Some(Location {
-                path: 0..path.len(),
-                detail_start,
-                line,
-            }),
-        }
+        Self::from(detail.to_string()).with_path(path)
     }
 
     pub(crate) fn at_line(path: &str, line: usize, detail: impl fmt::Display) -> Self {
-        let prefix = format!("{path}:{line}: ");
-        Self {
-            message: format!("{prefix}{detail}"),
-            location: Some(Location {
-                path: 0..path.len(),
-                detail_start: prefix.len(),
-                line: Some(line),
-            }),
-        }
+        Self::from(detail.to_string()).with_context_at_line(path, line)
     }
 
-    /// Include the caller in the message while pointing the terminal at the original error.
+    pub(crate) fn source(path: impl fmt::Display, error: SourceError) -> Self {
+        Self::from(error).with_path(path)
+    }
+
+    pub(crate) fn with_path(self, path: impl fmt::Display) -> Self {
+        let path = path.to_string();
+        self.prepend(path.len(), None, format!("{path}: "))
+    }
+
+    /// Keep a nested error's original location while including its caller in the message.
     pub(crate) fn with_context_at_line(self, path: &str, line: usize) -> Self {
-        let mut diagnostic = Self::at_line(path, line, &self.message);
-        if let Some(mut location) = self.location {
-            let prefix_len = diagnostic.message.len() - self.message.len();
-            location.path = location.path.start + prefix_len..location.path.end + prefix_len;
-            location.detail_start += prefix_len;
-            diagnostic.location = Some(location);
-        }
-        diagnostic
+        self.prepend(path.len(), Some(line), format!("{path}:{line}: "))
+    }
+
+    fn prepend(mut self, path_len: usize, line: Option<usize>, mut prefix: String) -> Self {
+        let offset = prefix.len();
+        self.path = Some(match self.path {
+            Some(original) => original.start + offset..original.end + offset,
+            None => {
+                self.line = self.line.or(line);
+                0..path_len
+            }
+        });
+        self.detail_start += offset;
+        prefix.push_str(&self.message);
+        self.message = prefix;
+        self
     }
 
     pub(crate) fn message(&self) -> &str {
@@ -70,12 +58,23 @@ impl Diagnostic {
     }
 
     pub(crate) fn location(&self) -> Option<(&str, Option<usize>, &str)> {
-        let location = self.location.as_ref()?;
         Some((
-            &self.message[location.path.clone()],
-            location.line,
-            &self.message[location.detail_start..],
+            &self.message[self.path.clone()?],
+            self.line,
+            &self.message[self.detail_start..],
         ))
+    }
+}
+
+impl From<SourceError> for Diagnostic {
+    fn from(error: SourceError) -> Self {
+        let message = error.to_string();
+        Self {
+            detail_start: message.len() - error.detail.len(),
+            message,
+            path: None,
+            line: error.line,
+        }
     }
 }
 
@@ -91,7 +90,9 @@ impl From<String> for Diagnostic {
     fn from(message: String) -> Self {
         Self {
             message,
-            location: None,
+            path: None,
+            line: None,
+            detail_start: 0,
         }
     }
 }
