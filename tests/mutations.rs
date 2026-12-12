@@ -19,6 +19,7 @@ fn focused_tests_detect_application_regressions() -> std::io::Result<()> {
         "demo/content",
         "demo/site",
         ".github",
+        "examples",
         ".devcontainer",
         ".cargo",
         "vendor",
@@ -182,13 +183,15 @@ fn focused_tests_detect_application_regressions() -> std::io::Result<()> {
         ),
     ];
     if cfg!(unix) {
-        cases.push((
-            &["--test", "release"],
-            ".github/workflows/pages.yml",
-            r#""$CANDIDATE" == "$head_sha""#,
-            r#""$CANDIDATE" != "$head_sha""#,
-            "pages_deploys_only_the_current_successful_revision",
-        ));
+        for workflow in [".github/workflows/pages.yml", "examples/github-pages.yml"] {
+            cases.push((
+                &["--test", "release"],
+                workflow,
+                r#""$CANDIDATE" == "$head_sha""#,
+                r#""$CANDIDATE" != "$head_sha""#,
+                "pages_deploys_only_the_current_successful_revision",
+            ));
+        }
     }
     for (suite, file, before, replacement, test) in cases {
         let path = root.join(file);
