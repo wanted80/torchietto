@@ -227,6 +227,13 @@ fn capabilities() -> Json {
             object([
                 ("option", "--json".into()),
                 (
+                    "error",
+                    object([
+                        ("required", strings(["code", "message"])),
+                        ("optional", strings(["path", "line", "detail"])),
+                    ]),
+                ),
+                (
                     "placement",
                     "Once, after the command and required arguments.".into(),
                 ),

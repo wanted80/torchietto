@@ -217,20 +217,22 @@ fn report(cmd: &str, json: bool, result: std::result::Result<Json, Failure>) -> 
             if !json {
                 terminal::failure(cmd, code, &msg);
             }
-            fields.insert(
-                "error".into(),
-                object([
-                    (
-                        "code",
-                        if code == 2 {
-                            "cli.invalid_arguments".into()
-                        } else {
-                            format!("{cmd}.failed").into()
-                        },
-                    ),
-                    ("message", msg.into_message().into()),
-                ]),
-            );
+            let mut error = std::collections::BTreeMap::new();
+            let kind = if code == 2 {
+                "cli.invalid_arguments".to_owned()
+            } else {
+                format!("{cmd}.failed")
+            };
+            error.insert("code".into(), kind.into());
+            if let Some((path, line, detail)) = msg.location() {
+                error.insert("path".into(), path.into());
+                error.insert("detail".into(), detail.into());
+                if let Some(line) = line {
+                    error.insert("line".into(), line.into());
+                }
+            }
+            error.insert("message".into(), msg.into_message().into());
+            fields.insert("error".into(), Json::Object(error));
             code
         }
     };

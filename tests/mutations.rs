@@ -73,7 +73,7 @@ fn focused_tests_detect_application_regressions() -> std::io::Result<()> {
             "crates/native/src/authoring.rs",
             "let _ = fs::remove_dir_all(p);",
             "let _ = p;",
-            "tests::interrupted_markdown_draft_rolls_back_the_directory",
+            "cli::tests::interrupted_markdown_draft_rolls_back_the_directory",
         ),
         (
             cli,

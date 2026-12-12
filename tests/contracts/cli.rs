@@ -402,7 +402,7 @@ fn preview_disallows_machine_output_and_validates_repeated_hosts() {
 
 #[cfg(unix)]
 #[test]
-fn non_utf8_arguments_report_usage_errors() -> Result<(),Box<dyn std::error::Error>> {
+fn non_utf8_arguments_report_usage_errors() -> Result<(), Box<dyn std::error::Error>> {
     use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
     let site = Site::empty();
     for json in [true, false] {
@@ -417,17 +417,9 @@ fn non_utf8_arguments_report_usage_errors() -> Result<(),Box<dyn std::error::Err
         let output = command.output()?;
         assert_eq!(output.status.code(), Some(2));
         if json {
-            let response =
-                torchietto_model::json::parse(std::str::from_utf8(&output.stdout)?)
-                    ?;
+            let response = torchietto_model::json::parse(std::str::from_utf8(&output.stdout)?)?;
             assert_eq!(
-                response
-                    .get("error")
-                    ?
-                    .get("code")
-                    ?
-                    .text()
-                    ?,
+                response.get("error")?.get("code")?.text()?,
                 "cli.invalid_arguments"
             );
         } else {
@@ -460,5 +452,39 @@ fn advertised_slug_constraints_apply_before_writing_drafts()
     }
     assert!(snapshot(&site.root().join("content/pages")).is_empty());
     assert_eq!(content.get("limits")?.get("articles")?.natural()?, 1000);
+    Ok(())
+}
+
+#[test]
+fn json_errors_retain_source_locations_and_messages() -> Result<(), Box<dyn std::error::Error>> {
+    let site = Site::journal();
+    for (path, source, line, detail) in [
+        (
+            "site/theme/templates/page.html",
+            "ok\n{{unclosed",
+            2,
+            "unterminated placeholder",
+        ),
+        (
+            "site/theme/templates/page.html",
+            "ok\n\n{{bad}}",
+            3,
+            "unknown root field 'bad'",
+        ),
+        (
+            "content/pages/about/page.md",
+            "# Title\n\n### Skip",
+            3,
+            "heading skips level 2",
+        ),
+    ] {
+        site.write(path, source);
+        let response = site.expect_status(&["validate"], 1);
+        let error = response.get("error")?;
+        assert_eq!(error.get("path")?.text()?, path);
+        assert_eq!(error.get("line")?.natural()?, line);
+        assert_eq!(error.get("detail")?.text()?, detail);
+        assert!(error.get("message")?.text()?.contains(detail));
+    }
     Ok(())
 }
