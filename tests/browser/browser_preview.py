@@ -74,3 +74,27 @@ class PreviewReload(BrowserCase):
                 expect(page).to_have_url(base.removesuffix("notes/") + "notebook/about/?draft=1#heading")
                 expect(page.locator("main h1")).to_have_text("Repaired page")
                 self.assertFalse((root / "public").exists())
+
+    def test_long_heading_menu_preserves_deep_links_without_javascript(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            create_site(self.binary, root)
+            cfg = root / "site/config.toml"
+            cfg.write_text('heading_menu = "right"\n' + cfg.read_text(encoding="utf-8"), encoding="utf-8")
+            sections = "\n\n".join(f"## Station {i}\n\nReading {i}." for i in range(300))
+            (root / "content/pages/about/page.md").write_text(
+                "# *Our **coast***\n\n**Wind *and* tide**.\n\n" + sections + "\n\n## ☀️\n\n## ❤️",
+                encoding="utf-8",
+            )
+            with preview_server(self.binary, root) as base, self.browser.new_context(
+                java_script_enabled=False, viewport={"width": 1600, "height": 900}
+            ) as context:
+                page = context.new_page()
+                page.goto(base + "about/#page-about--station-270")
+                expect(page.locator("main h1")).to_have_text("Our coast")
+                expect(page.locator('meta[name="description"]')).to_have_attribute("content", "Wind and tide.")
+                expect(page.locator(".heading-menu a")).to_have_count(302)
+                expect(page.locator("#page-about--station-270")).to_be_in_viewport()
+                page.locator('.heading-menu a[href="#page-about--_2600_fe0f"]').click()
+                expect(page.locator("#page-about--_2600_fe0f")).to_be_in_viewport()
+                expect(page.locator("#page-about--_2764_fe0f")).to_have_text("❤️")
