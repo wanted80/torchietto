@@ -139,6 +139,9 @@ pub fn decode(s: &str) -> Result<String, String> {
 }
 /// Resolve percent escapes and dot segments into a root-relative path, rejecting traversal above the root.
 pub fn normalized_path(path: &str) -> Result<String, String> {
+    if path.contains("//") {
+        return Err("empty internal path segment".into());
+    }
     let mut parts = Vec::new();
     for raw in path.split('/').filter(|s| !s.is_empty()) {
         match decode(raw)?.as_str() {
@@ -288,7 +291,7 @@ pub fn checked_url(s: &str) -> Result<(&str, &str), String> {
     let (host, path) = rest.split_at(rest.find('/').unwrap_or(rest.len()));
     if authority(host, 443).is_none()
         || s.contains('\'')
-        || s.contains(['?', '#', '\\', '"', '<', '>', '@'])
+        || s.contains(['?', '#', '\\', '"', '<', '>'])
         || s.chars().any(|c| c.is_control() || c.is_whitespace())
         || !host
             .bytes()

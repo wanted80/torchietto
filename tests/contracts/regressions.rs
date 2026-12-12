@@ -464,3 +464,54 @@ fn validates_quoted_image_candidates_in_the_declaring_stylesheet() {
     );
     site.cli(&["validate"]);
 }
+
+#[test]
+fn internal_links_and_images_cannot_hide_empty_path_segments() {
+    let site = Site::journal();
+    site.write("content/pages/about/files/café.svg", "<svg/>");
+    let source = "content/pages/about/page.md";
+    site.write_body(
+        source,
+        "![Pier](files/caf%C3%A9.svg?url=https://example.net)",
+    );
+    site.cli(&["build"]);
+    let public = site.root().join("public");
+    let before = snapshot(&public);
+    for md in [
+        "![Pier](files//caf%C3%A9.svg)",
+        "[Pier](/about/files//café.svg)",
+        "[Pier](https://example.org/notes/about/files//café.svg)",
+    ] {
+        site.write_body(source, md);
+        let err = site.error(&["build"]);
+        assert!(
+            err.contains(source) && err.contains("empty internal path segment"),
+            "{err}"
+        );
+        assert_eq!(snapshot(&public), before);
+    }
+}
+
+#[test]
+fn profile_handles_belong_in_paths_and_credentials_are_still_rejected() {
+    let site = Site::journal();
+    for (host, icon) in [
+        ("mastodon.social", "mastodon"),
+        ("www.youtube.com", "youtube"),
+    ] {
+        let url = format!("https://{host}/@coast");
+        site.set_toml(
+            "site/config.toml",
+            "profiles",
+            &format!("[{{url='{url}', icon='{icon}'}}]"),
+        );
+        site.cli(&["build"]);
+        assert!(site.read("public/index.html").contains(&url));
+    }
+    site.set_toml(
+        "site/config.toml",
+        "profiles",
+        "[{url='https://coast@example.com/@coast', icon='mastodon'}]",
+    );
+    assert!(site.error(&["validate"]).contains("invalid HTTPS URL"));
+}

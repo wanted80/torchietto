@@ -47,3 +47,16 @@ fn normalizes_relative_segments_and_boundary_dates() -> Result<(), String> {
     assert!(valid_date("2026-02-28"));
     Ok(())
 }
+
+#[test]
+fn encoded_segments_round_trip_and_normalized_paths_are_idempotent() -> Result<(), String> {
+    for ch in (32..=0x10ffff).step_by(173).filter_map(char::from_u32) {
+        let segment = format!("café-東京-{ch}");
+        let escaped = encode(&segment);
+        assert_eq!(decode(&escaped)?, segment);
+        let path = normalized_path(&format!("/temp/../{escaped}/./"))?;
+        assert_eq!(path, format!("/{escaped}/"));
+        assert_eq!(normalized_path(&path)?, path);
+    }
+    Ok(())
+}

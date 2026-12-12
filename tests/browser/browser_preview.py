@@ -20,14 +20,22 @@ class PreviewReload(BrowserCase):
                 '<rect width="32" height="24"/></svg>',
                 encoding="utf-8",
             )
+            (about / "files").mkdir()
+            (about / "files/café.svg").write_bytes((about / "harbor.SVG").read_bytes())
             with (about / "page.md").open("a", encoding="utf-8") as source:
-                source.write("\n\n![Harbor chart](harbor.SVG)\n")
+                source.write("\n\n![Harbor chart](harbor.SVG)\n\n![Pier](files/caf%C3%A9.svg)\n")
             with preview_server(self.binary, root) as base, self.browser.new_context() as context:
                 page = context.new_page()
                 page.goto(base + "about/")
                 image = page.get_by_role("img", name="Harbor chart", exact=True)
                 expect(image).to_have_attribute("src", "/notes/about/harbor.SVG")
                 self.assertEqual(image.evaluate("img => img.naturalWidth"), 32)
+                pier = page.get_by_role("img", name="Pier", exact=True)
+                self.assertEqual(pier.evaluate("img => img.naturalWidth"), 32)
+                source = about / "page.md"
+                source.write_text(source.read_text(encoding="utf-8").replace("files/", "files//"), encoding="utf-8")
+                expect(page.get_by_role("alert")).to_contain_text("empty internal path segment")
+                self.assertEqual(pier.evaluate("img => img.naturalWidth"), 32)
 
     def test_private_preview_recovers_and_tracks_the_deployment_path(self):
         with tempfile.TemporaryDirectory() as tmp:
