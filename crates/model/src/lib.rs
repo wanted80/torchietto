@@ -11,13 +11,33 @@ use alloc::{
 };
 use core::fmt::Write;
 
+const DEVICE_NAMES: &[&str] = &[
+    "con", "prn", "aux", "nul", "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8",
+    "com9", "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9",
+];
+
 /// A validated article or page slug suitable for its directory and URL.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Slug(String);
 impl Slug {
+    /// Maximum byte length of a portable ASCII slug.
+    pub const MAX_LENGTH: usize = 255;
+
+    /// Built-in routes and device names unavailable for content.
+    pub fn reserved() -> impl Iterator<Item = &'static str> {
+        ["articles", "assets", "pages", "tags"]
+            .into_iter()
+            .chain(DEVICE_NAMES.iter().copied())
+    }
     /// Accept lowercase ASCII letters and digits in hyphen-separated groups, excluding reserved routes.
     pub fn parse(s: &str) -> Result<Self, String> {
-        if ["articles", "assets", "pages", "tags"].contains(&s)
+        if s.len() > Self::MAX_LENGTH {
+            return Err(format!(
+                "content slug exceeds {} characters",
+                Self::MAX_LENGTH
+            ));
+        }
+        if Self::reserved().any(|name| name == s)
             || !s.split('-').all(|p| {
                 !p.is_empty()
                     && p.bytes()
@@ -208,34 +228,12 @@ pub fn safe_file(s: &str) -> bool {
                 && !p
                     .chars()
                     .any(|c| c.is_control() || "<>:\"\\|?*".contains(c))
-                && !matches!(
-                    p.split('.')
+                && !DEVICE_NAMES.contains(
+                    &p.split('.')
                         .next()
                         .unwrap_or("")
-                        .to_ascii_uppercase()
+                        .to_ascii_lowercase()
                         .as_str(),
-                    "CON"
-                        | "PRN"
-                        | "AUX"
-                        | "NUL"
-                        | "COM1"
-                        | "COM2"
-                        | "COM3"
-                        | "COM4"
-                        | "COM5"
-                        | "COM6"
-                        | "COM7"
-                        | "COM8"
-                        | "COM9"
-                        | "LPT1"
-                        | "LPT2"
-                        | "LPT3"
-                        | "LPT4"
-                        | "LPT5"
-                        | "LPT6"
-                        | "LPT7"
-                        | "LPT8"
-                        | "LPT9"
                 )
         })
 }

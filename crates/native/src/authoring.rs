@@ -83,7 +83,9 @@ pub(super) fn draft(
     });
     let source = format!("{rel}/{kind}.md");
     let mut title = slug.replace('-', " ");
+    title.truncate(120);
     title[..1].make_ascii_uppercase();
+    let title = title.trim_end();
     let header = if kind == "article" {
         format!("date = {date}\ntags = []")
     } else {

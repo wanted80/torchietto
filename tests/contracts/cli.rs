@@ -402,7 +402,7 @@ fn preview_disallows_machine_output_and_validates_repeated_hosts() {
 
 #[cfg(unix)]
 #[test]
-fn non_utf8_arguments_report_usage_errors() {
+fn non_utf8_arguments_report_usage_errors() -> Result<(),Box<dyn std::error::Error>> {
     use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
     let site = Site::empty();
     for json in [true, false] {
@@ -414,24 +414,51 @@ fn non_utf8_arguments_report_usage_errors() {
         if json {
             command.arg("--json");
         }
-        let output = command.output().unwrap();
+        let output = command.output()?;
         assert_eq!(output.status.code(), Some(2));
         if json {
             let response =
-                torchietto_model::json::parse(std::str::from_utf8(&output.stdout).unwrap())
-                    .unwrap();
+                torchietto_model::json::parse(std::str::from_utf8(&output.stdout)?)
+                    ?;
             assert_eq!(
                 response
                     .get("error")
-                    .unwrap()
+                    ?
                     .get("code")
-                    .unwrap()
+                    ?
                     .text()
-                    .unwrap(),
+                    ?,
                 "cli.invalid_arguments"
             );
         } else {
             assert!(String::from_utf8_lossy(&output.stderr).contains("UTF-8"));
         }
     }
+    Ok(())
+}
+
+#[test]
+fn advertised_slug_constraints_apply_before_writing_drafts()
+-> Result<(), Box<dyn std::error::Error>> {
+    let site = Site::empty();
+    site.cli(&["init"]);
+    let content = site.cli(&["inspect", "content"]);
+    let slug = content.get("slug")?;
+    let limit = slug.get("max_length")?.natural()?;
+    assert_eq!(limit, 255);
+    let reserved = slug.get("reserved")?.list()?;
+    for name in [
+        "articles",
+        "con",
+        "aux",
+        "lpt9",
+        "com1",
+        &"a".repeat(limit + 1),
+    ] {
+        assert!(name.len() > limit || reserved.contains(&name.into()));
+        site.expect_status(&["new", "page", name], 2);
+    }
+    assert!(snapshot(&site.root().join("content/pages")).is_empty());
+    assert_eq!(content.get("limits")?.get("articles")?.natural()?, 1000);
+    Ok(())
 }

@@ -6,6 +6,7 @@ use crate::{
 };
 use std::path::Path;
 use toml::de::DeValue;
+use torchietto_model::Slug;
 use torchietto_model::json::{Json, object, strings};
 pub(crate) const SUBJECTS: [&str; 5] = ["capabilities", "config", "content", "theme", "assets"];
 pub(crate) fn inspect(
@@ -160,13 +161,40 @@ fn content() -> Json {
             ("create", create.into()),
         ])
     }
-    object([("syntax","Optional UTF-8 TOML between +++ lines at the start of the Markdown file.".into()),("types",object([
+    object([
+        ("syntax","Optional UTF-8 TOML between +++ lines at the start of the Markdown file.".into()),
+        ("types",object([
         ("article",item("article","content/articles/YYYY/MM/DD/<slug>/","/articles/<slug>/",ARTICLE_KEYS,"new article <slug> [--date=YYYY-MM-DD] [--json]")),
         ("page",item("page","content/pages/<slug>/","/<slug>/",PAGE_KEYS,"new page <slug> [--json]"))])),
-        ("metadata",object([("title",field("string","Defaults to the leading # heading. Trimmed nonempty text, up to 120 characters.")),("description",field("string","Defaults to the first top-level paragraph with text, or the first paragraph with text in a quote or list. Shortened to 320 characters.")),("date",field("string","Defaults to the article directory date. An explicit TOML local date or YYYY-MM-DD string must match it.")),("tags",field("list<string>","Defaults to an empty list. Up to eight unique Unicode labels of up to 48 characters each, in author order.")),("cover",field("boolean","When true, supply exactly one root cover.jpg, cover.png or cover.webp with matching format and dimensions up to 32768.")),("alt",field("string","Optional nonempty cover description; requires cover=true.")),("menu_order",field("integer","Positive unique order for up to four pages.")),("layout",field("string","A template path such as templates/essay.html, relative to site/theme/."))])),
-        ("slug",object([("pattern","^[a-z0-9]+(?:-[a-z0-9]+)*$".into()),("reserved",strings(["articles","assets","pages","tags"]))])),
-        ("markdown",object([("supported",strings(["paragraphs","ATX headings # through ###","unordered and ordered lists","nested lists","task lists","fenced and inline code","emphasis","strong","strikethrough","links","images","reference-style links and images","blockquotes","hard line breaks","tables","thematic breaks"])),("unsupported",strings(["raw HTML","footnotes"])),("headings","Start at level one and increase by at most one level.".into()),("links","Verify internal links against generated routes and attachments after resolving dot segments and URI encoding.".into()),("images","Use ![Description](image.svg) or add a quoted title after the path. Internal image sources must resolve to published files. Allow HTTPS image origins in csp.img-src.".into())])),
-        ("assets","Keep attachments next to the source file; link to their relative paths.".into()),("creation","Complete the new item's Markdown and metadata before validating.".into())])
+        ("metadata",object([
+        ("title",field("string","Defaults to plain text from the leading # heading. Trimmed nonempty text, up to 120 characters.")),
+        ("description",field("string","Defaults to the first top-level paragraph with text, or the first paragraph with text in a quote or list. Shortened to 320 characters.")),
+        ("date",field("string","Defaults to the article directory date. An explicit TOML local date or YYYY-MM-DD string must match it.")),
+        ("tags",field("list<string>","Defaults to an empty list. Up to eight unique Unicode labels of up to 48 characters each, in author order.")),
+        ("cover",field("boolean","When true, supply exactly one root cover.jpg, cover.png or cover.webp with matching format and dimensions up to 32768.")),
+        ("alt",field("string","Optional nonempty cover description; requires cover=true.")),
+        ("menu_order",field("integer","Positive unique order for up to four pages.")),
+        ("layout",field("string","A template path such as templates/essay.html, relative to site/theme/."))])),
+        ("slug",object([
+        ("pattern","^[a-z0-9]+(?:-[a-z0-9]+)*$".into()),
+        ("max_length",Slug::MAX_LENGTH.into()),
+        ("reserved",strings(Slug::reserved()))])),
+        ("markdown",object([
+        ("supported",strings(["paragraphs","ATX headings # through ###","unordered and ordered lists","nested lists","task lists","fenced and inline code","emphasis","strong","strikethrough","links","images","reference-style links and images","blockquotes","hard line breaks","tables","thematic breaks"])),
+        ("unsupported",strings(["raw HTML","footnotes"])),
+        ("headings","Start at level one and increase by at most one level.".into()),
+        ("links","Verify internal links against generated routes and attachments after resolving dot segments and URI encoding.".into()),
+        ("images","Use ![Description](image.svg) or add a quoted title after the path. Internal image sources must resolve to published files. Allow HTTPS image origins in csp.img-src.".into())])),
+        ("limits",object([
+        ("articles",1000usize.into()),
+        ("pages",50usize.into()),
+        ("menu_pages",4usize.into()),
+        ("tags_per_article",8usize.into()),
+        ("title_characters",120usize.into()),
+        ("description_characters",320usize.into()),
+        ("front_matter_bytes",crate::frontmatter::MAX_HEADER.into())])),
+        ("assets","Keep attachments next to the source file and link to their relative paths. Hidden files, editor backups (*~, *.bak, #*#) and special files cannot be published.".into()),
+        ("creation","Article slugs are unique across all dates. Complete the new item's Markdown and metadata before validating.".into())])
 }
 fn capabilities() -> Json {
     let mut commands = std::collections::BTreeMap::new();
