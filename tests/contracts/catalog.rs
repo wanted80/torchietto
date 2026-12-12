@@ -508,3 +508,52 @@ fn misspelled_collections_cannot_replace_the_last_publication() -> std::io::Resu
     }
     Ok(())
 }
+
+#[test]
+fn concurrent_drafts_serialize_the_slug_check_across_dates() -> std::io::Result<()> {
+    use std::process::{Command, Stdio};
+
+    let site = Site::empty();
+    site.cli(&["init"]);
+    site.cli(&["build"]);
+    let lock = fs::File::options()
+        .read(true)
+        .write(true)
+        .open(site.root().join(".torchietto-publish.lock"))?;
+    lock.lock()?;
+    let start = |date: &str| {
+        Command::new(BIN)
+            .current_dir(site.root())
+            .args(["new", "article", "coast", date, "--json"])
+            .stdout(Stdio::piped())
+            .spawn()
+    };
+    let mut first = start("--date=2025-01-01")?;
+    let mut second = start("--date=2026-02-02")?;
+    std::thread::sleep(std::time::Duration::from_millis(250));
+    let waiting = first.try_wait()?.is_none() && second.try_wait()?.is_none();
+    drop(lock);
+    let mut results = [first.wait_with_output()?, second.wait_with_output()?];
+    assert!(waiting, "both writers must wait for the workspace lock");
+    results.sort_by_key(|r| r.status.code());
+    assert_eq!(results[0].status.code(), Some(0));
+    assert_eq!(results[1].status.code(), Some(1));
+    assert!(
+        String::from_utf8_lossy(&results[1].stdout).contains("duplicate route /articles/coast/")
+    );
+
+    let articles = site.root().join("content/articles");
+    assert_eq!(
+        fs::read_dir(&articles)?.count(),
+        1,
+        "the loser created a year"
+    );
+    let files = snapshot(&articles);
+    assert_eq!(files.len(), 1);
+    let (path, body) = files.first_key_value().expect("one complete draft");
+    let mut finished = body.clone();
+    finished.extend_from_slice(b"The coast.\n");
+    fs::write(articles.join(path), finished)?;
+    site.cli(&["validate"]);
+    Ok(())
+}

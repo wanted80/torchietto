@@ -3,7 +3,7 @@ use crate::{
     STARTER,
     catalog::{self, SourceKind},
     diagnostic::Diagnostic,
-    fsutil::{Result, at, exclusive, path},
+    fsutil::{Result, WORKSPACE_LOCK, at, exclusive, path, workspace_lock},
 };
 use std::{
     fs,
@@ -70,9 +70,17 @@ pub(super) fn draft(
         return Err("initialize the workspace first".into());
     }
     let slug = slug.as_str();
+    let _article_lock;
     let (rel, header) = match &kind {
         SourceKind::Page => (format!("content/pages/{slug}"), "# menu_order = 1".into()),
         SourceKind::Article(date) => {
+            // Reject an existing duplicate without adding a lock file to a
+            // fresh checkout. Only the check under the lock can authorize a
+            // write. Keep the handle alive through cleanup of a failed draft.
+            if !root.join(WORKSPACE_LOCK).exists() {
+                catalog::check_article_slug(root, slug)?;
+            }
+            _article_lock = workspace_lock(root)?;
             catalog::check_article_slug(root, slug)?;
             let date = date.as_str();
             (

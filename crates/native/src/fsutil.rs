@@ -36,6 +36,25 @@ pub(crate) fn path(root: &Path, rel: &str) -> Result<PathBuf> {
     }
     Ok(cur)
 }
+pub(crate) const WORKSPACE_LOCK: &str = ".torchietto-publish.lock";
+
+/// Keep the same file across invocations so queued writers share one lock.
+/// Dropping the handle releases it, including on an early return.
+pub(crate) fn workspace_lock(root: &Path) -> Result<File> {
+    let lock = path(root, WORKSPACE_LOCK)?;
+    let file = at(
+        &lock,
+        File::options()
+            .create(true)
+            .truncate(false)
+            .read(true)
+            .write(true)
+            .open(&lock),
+    )?;
+    at(&lock, file.lock())?;
+    Ok(file)
+}
+
 pub(crate) fn open_regular(p: &Path) -> Result<File> {
     // Opening a named pipe can block before we get a chance to inspect its handle.
     if !at(p, fs::symlink_metadata(p))?.is_file() {

@@ -2,7 +2,7 @@
 use super::{Publication, validate_site};
 use crate::{
     diagnostic::Diagnostic,
-    fsutil::{Result, at, path},
+    fsutil::{Result, at, path, workspace_lock},
 };
 use std::{
     fs::{self, File},
@@ -10,20 +10,6 @@ use std::{
     path::Path,
 };
 
-fn publication_lock(root: &Path) -> Result<File> {
-    let lock = path(root, ".torchietto-publish.lock")?;
-    let file = at(
-        &lock,
-        File::options()
-            .create(true)
-            .truncate(false)
-            .read(true)
-            .write(true)
-            .open(&lock),
-    )?;
-    at(&lock, file.lock())?;
-    Ok(file)
-}
 // Callers hold the publication lock through recovery, validation and activation.
 fn recover(root: &Path) -> Result<()> {
     let backup = path(root, ".torchietto-previous")?;
@@ -34,7 +20,7 @@ fn recover(root: &Path) -> Result<()> {
     Ok(())
 }
 pub(crate) fn build(root: &Path) -> Result<(Publication, Option<String>)> {
-    let _lock = publication_lock(root)?;
+    let _lock = workspace_lock(root)?;
     recover(root)?;
     let publication = validate_site(root)?;
     let warning = publish_locked(&publication)?;
@@ -43,7 +29,7 @@ pub(crate) fn build(root: &Path) -> Result<(Publication, Option<String>)> {
 /// Stage a complete validated site, preserving the previous publication on failure.
 /// Reject a snapshot whose output differs from the current site.
 pub fn publish(p: &Publication) -> std::result::Result<(), String> {
-    let _lock = publication_lock(&p.root)?;
+    let _lock = workspace_lock(&p.root)?;
     recover(&p.root)?;
     let current = validate_site(&p.root)?;
     if p.files.len() != current.files.len()
