@@ -335,3 +335,68 @@ fn front_matter_reports_malformed_fields_and_preserves_the_publication() {
             .contains("line 2: menu_order must be a positive integer")
     );
 }
+
+#[test]
+fn fresh_checkouts_build_with_any_combination_of_empty_collections() {
+    for (pages, articles) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+        let site = Site::empty();
+        site.cli(&["init"]);
+        // A checkout contains only the tracked files.
+        fs::remove_dir_all(site.root().join("content")).expect("omit empty directories");
+        if pages != 0 {
+            site.write("content/pages/about/page.md", "# About\n\nHere.");
+        }
+        if articles != 0 {
+            site.write(&format!("{ARTICLE}/article.md"), "# Notes\n\nToday.");
+        }
+        let before = snapshot(site.root());
+        site.cli(&["validate"]);
+        assert_eq!(snapshot(site.root()), before);
+        let built = site.cli(&["build"]);
+        for (key, n) in [("pages", pages), ("articles", articles)] {
+            assert_eq!(field(&built, &["counts", key]).natural(), Ok(n));
+        }
+    }
+}
+
+#[test]
+fn misplaced_sources_cannot_silently_remove_a_publication() {
+    let site = Site::journal();
+    site.cli(&["build"]);
+    let public = site.root().join("public");
+    let before = snapshot(&public);
+    let source = site.read(&format!("{ARTICLE}/article.md"));
+    fs::remove_dir_all(site.root().join(ARTICLE)).expect("relocate article");
+    for path in [
+        "content/article.md",
+        "content/pages/page.md",
+        "content/articles/notes.md",
+        "content/articles/2026/article.md",
+        "content/articles/2026/09/article.md",
+        "content/articles/2026/09/10/article.md",
+    ] {
+        site.write(path, &source);
+        for action in ["validate", "build"] {
+            let error = site.error(&[action]);
+            assert!(
+                error.contains(path) && error.contains("misplaced Markdown"),
+                "{error}"
+            );
+        }
+        assert_eq!(snapshot(&public), before);
+        fs::remove_file(site.root().join(path)).expect("move source");
+    }
+    site.write("content/pages/about/page.md", "# About\n\nHere.");
+    site.write("content/articles/README.md", "Collection notes");
+    site.cli(&["validate"]);
+}
+
+#[test]
+fn duplicate_article_slug_is_rejected_before_creating_a_dated_draft() {
+    let site = Site::journal();
+    let before = snapshot(site.root());
+    let error = site.error(&["new", "article", "tide-tables", "--date=2025-01-01"]);
+    assert!(error.contains(ARTICLE) && error.contains("duplicate route"));
+    assert!(!site.root().join("content/articles/2025").exists());
+    assert_eq!(snapshot(site.root()), before);
+}

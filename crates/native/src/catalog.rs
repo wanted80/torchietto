@@ -1,4 +1,6 @@
+mod discovery;
 use crate::{assets::Blob, diagnostic::Diagnostic, frontmatter, fsutil::*, image::cover_size};
+pub(super) use discovery::check_article_slug;
 use std::{
     collections::{BTreeMap, BTreeSet},
     path::Path,
@@ -506,63 +508,12 @@ impl Catalog {
             tags: vec![],
             attachments: BTreeMap::new(),
         };
-        let mut dirs = Vec::new();
-        for (n, dir) in entries(&path(root, "content/pages")?)? {
-            if dir {
-                dirs.push((format!("content/pages/{n}"), n, String::new()))
-            }
-        }
-        let articles = path(root, "content/articles")?;
-        for (y, isdir) in entries(&articles)? {
-            if !isdir {
-                continue;
-            }
-            if y.len() != 4 || !y.bytes().all(|b| b.is_ascii_digit()) {
-                return Err(Diagnostic::at(
-                    format_args!("content/articles/{y}"),
-                    "invalid year",
-                ));
-            }
-            for (m, isdir) in entries(&articles.join(&y))? {
-                if !isdir {
-                    continue;
-                }
-                if !valid_date(&format!("{y}-{m}-01")) {
-                    return Err(Diagnostic::at(
-                        format_args!("content/articles/{y}/{m}"),
-                        "invalid month",
-                    ));
-                }
-                for (d, isdir) in entries(&articles.join(&y).join(&m))? {
-                    if !isdir {
-                        continue;
-                    }
-                    let date = format!("{y}-{m}-{d}");
-                    if !valid_date(&date) {
-                        return Err(format!("invalid article directory date {date}").into());
-                    }
-                    for (n, isdir) in entries(&articles.join(&y).join(&m).join(&d))? {
-                        if isdir {
-                            dirs.push((
-                                format!("content/articles/{y}/{m}/{d}/{n}"),
-                                n,
-                                date.clone(),
-                            ))
-                        }
-                    }
-                }
-            }
-        }
-        if dirs.iter().filter(|(_, _, d)| d.is_empty()).count() > 50
-            || dirs.iter().filter(|(_, _, d)| !d.is_empty()).count() > 1000
-        {
-            return Err("catalog exceeds page or article limit".into());
-        }
+        let dirs = discovery::discover(root)?;
         let mut budget = MarkdownBudget::default();
         let mut routes = BTreeSet::new();
         let mut orders = BTreeSet::new();
         let mut tags = BTreeMap::<String, (Tag, usize)>::new();
-        for (rel, slug, date) in dirs {
+        for discovery::Directory { rel, slug, date } in dirs {
             let p = path(root, &rel)?;
             let slug = Slug::parse(&slug).map_err(|e| Diagnostic::at(&rel, e))?;
             let article = !date.is_empty();

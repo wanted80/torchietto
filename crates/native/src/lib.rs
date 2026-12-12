@@ -92,6 +92,7 @@ fn draft(
     let rel = if kind == "page" {
         format!("content/pages/{slug}")
     } else {
+        catalog::check_article_slug(root, slug)?;
         format!("content/articles/{}/{slug}", date.replace('-', "/"))
     };
     let dst = path(root, &rel)?;
