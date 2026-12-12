@@ -239,3 +239,33 @@ fn partial_depth_counts_shared_subtrees_in_both_traversal_orders() -> Result<(),
     }
     Ok(())
 }
+
+#[test]
+fn nested_partial_cycles_name_the_innermost_include() {
+    let sources = BTreeMap::from([
+        ("entry".into(), "{{> partials/a}}".into()),
+        ("partials/a".into(), "{{> partials/b}}".into()),
+        ("partials/b".into(), "text\n{{> partials/a}}".into()),
+    ]);
+    let error = Theme::compile_detailed(sources, &BTreeSet::new())
+        .err()
+        .expect("cyclic includes");
+    assert_eq!(error.path, "partials/b");
+    assert_eq!(error.line, Some(2));
+    assert!(error.detail.contains("recursive"));
+}
+
+#[test]
+fn render_propagates_errors_inside_a_conditional() -> Result<(), String> {
+    let theme = Theme::compile(
+        BTreeMap::from([("page".into(), "{{#if title}}{{asset logo}}{{/if}}".into())]),
+        &BTreeSet::from(["logo".into()]),
+    )?;
+    let data = record([("title", "Welcome".into())]);
+    assert!(
+        theme
+            .render("page", &data, &BTreeMap::new())
+            .is_err_and(|e| e.contains("missing asset"))
+    );
+    Ok(())
+}

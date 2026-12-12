@@ -1,5 +1,5 @@
 use crate::{
-    Expr, MAX_TEMPLATES, Node, Theme, TrustedHtml, Value, escape,
+    Expr, Node, Theme, TrustedHtml, Value, check_depth, escape,
     shell::{ShellInput, shell},
 };
 use alloc::{
@@ -32,9 +32,7 @@ impl Theme {
         out: &mut String,
         depth: usize,
     ) -> Result<(), String> {
-        if depth > MAX_TEMPLATES {
-            return Err("partial chain exceeds 32 templates".into());
-        }
+        check_depth(depth)?;
         for n in ns {
             match &n.expr {
                 Expr::Literal(s) => out.push_str(s),
@@ -88,20 +86,5 @@ impl Theme {
 }
 
 #[cfg(test)]
-#[test]
-fn rejects_excessive_depth_even_when_rendering_directly() {
-    let theme = Theme {
-        files: BTreeMap::new(),
-    };
-    assert!(
-        theme
-            .output(
-                &[],
-                &Value::Empty,
-                &BTreeMap::new(),
-                &mut String::new(),
-                MAX_TEMPLATES + 1
-            )
-            .is_err()
-    );
-}
+#[path = "tests/render.rs"]
+mod tests;

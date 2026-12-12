@@ -1,5 +1,5 @@
 use crate::{
-    Expr, MAX_TEMPLATES, Node, Theme, parser,
+    Expr, Node, Theme, check_depth, parser,
     schema::{SCOPES, field_type},
     shell::{ShellInput, shell},
 };
@@ -102,7 +102,7 @@ impl Theme {
     ) -> Result<usize, TemplateError> {
         // A shared subtree may be reached again through a longer chain.
         let cached = heights.get(path).copied();
-        if stack.contains(&path) || stack.len() + cached.unwrap_or(1) > MAX_TEMPLATES {
+        if stack.contains(&path) || check_depth(stack.len() + cached.unwrap_or(1)).is_err() {
             return Err(TemplateError::new(
                 path,
                 None,

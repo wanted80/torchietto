@@ -19,6 +19,13 @@ pub use value::{Value, record};
 
 const MAX_TEMPLATES: usize = 32;
 
+fn check_depth(depth: usize) -> Result<(), &'static str> {
+    if depth > MAX_TEMPLATES {
+        return Err("partial chain exceeds 32 templates");
+    }
+    Ok(())
+}
+
 #[derive(Debug)]
 enum Expr {
     Literal(String),
