@@ -60,3 +60,17 @@ fn encoded_segments_round_trip_and_normalized_paths_are_idempotent() -> Result<(
     }
     Ok(())
 }
+
+#[test]
+fn slug_boundaries_and_reserved_names_are_consistent() -> Result<(), String> {
+    let longest = "a".repeat(Slug::MAX_LENGTH);
+    assert_eq!(Slug::parse(&longest)?.as_str(), longest);
+    assert!(Slug::parse(&(longest + "b")).is_err());
+    for name in Slug::reserved() {
+        assert!(Slug::parse(name).is_err());
+        let allowed = format!("{name}-notes");
+        let slug = Slug::parse(&allowed)?;
+        assert!(safe_file(slug.as_str()));
+    }
+    Ok(())
+}

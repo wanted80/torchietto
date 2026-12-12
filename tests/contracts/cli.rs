@@ -451,13 +451,29 @@ fn advertised_slug_constraints_apply_before_writing_drafts()
         site.expect_status(&["new", "page", name], 2);
     }
     assert!(snapshot(&site.root().join("content/pages")).is_empty());
-    assert_eq!(content.get("limits")?.get("articles")?.natural()?, 1000);
+    let limits = content.get("limits")?;
+    assert_eq!(limits.get("articles")?.natural()?, 1000);
+    let chars = limits.get("title_characters")?.natural()?;
+    let name = format!("{}-end", "a".repeat(chars - 1));
+    site.cli(&["new", "page", &name]);
+    let path = format!("content/pages/{name}/page.md");
+    let draft = site.read(&path);
+    let heading = draft
+        .split_once("\n+++\n")
+        .expect("draft front matter")
+        .1
+        .lines()
+        .find_map(|line| line.strip_prefix("# "))
+        .expect("draft title");
+    assert_eq!(heading.len(), chars - 1);
+    assert_eq!(heading, heading.trim());
+    site.write(&path, draft + "A finished page.");
+    site.cli(&["validate"]);
     Ok(())
 }
 
 #[test]
 fn json_errors_retain_source_locations_and_messages() -> Result<(), Box<dyn std::error::Error>> {
-    let site = Site::journal();
     for (path, source, line, detail) in [
         (
             "site/theme/templates/page.html",
@@ -478,6 +494,7 @@ fn json_errors_retain_source_locations_and_messages() -> Result<(), Box<dyn std:
             "heading skips level 2",
         ),
     ] {
+        let site = Site::journal();
         site.write(path, source);
         let response = site.expect_status(&["validate"], 1);
         let error = response.get("error")?;
