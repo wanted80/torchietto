@@ -9,7 +9,6 @@ use std::{
 use torchietto_model::{
     encoded_path,
     json::{Json, object, strings},
-    safe_file,
 };
 use torchietto_theme::{CLASS_HOOKS, Theme};
 
@@ -209,8 +208,9 @@ impl Assets {
                 files.insert(rel, blob);
             }
         }
-        let theme = Theme::compile(sources, &urls.keys().cloned().collect::<BTreeSet<_>>())
-            .map_err(theme_diagnostic)?;
+        let theme =
+            Theme::compile_detailed(sources, &urls.keys().cloned().collect::<BTreeSet<_>>())
+                .map_err(theme_diagnostic)?;
         Ok(Self {
             theme,
             bundled_theme_script,
@@ -360,24 +360,12 @@ impl Assets {
         ]))
     }
 }
-fn theme_diagnostic(message: String) -> Diagnostic {
-    // Theme::compile returns text using validated relative paths, which cannot
-    // contain colons. Attach the source here while that constraint is known.
-    if let Some((path, tail)) = message.split_once(':')
-        && safe_file(path)
-        && path.ends_with(".html")
-    {
-        let path = format!("site/theme/{path}");
-        if let Some(detail) = tail.strip_prefix(' ') {
-            return Diagnostic::at(path, detail);
-        }
-        if let Some((line, detail)) = tail.split_once(": ")
-            && let Ok(line) = line.parse()
-        {
-            return Diagnostic::at_line(&path, line, detail);
-        }
+fn theme_diagnostic(error: torchietto_theme::TemplateError) -> Diagnostic {
+    let path = format!("site/theme/{}", error.path);
+    match error.line {
+        Some(line) => Diagnostic::at_line(&path, line, error.detail),
+        None => Diagnostic::at(path, error.detail),
     }
-    format!("site/theme/{message}").into()
 }
 
 fn token(defaults: &BTreeMap<String, Json>, name: &str) -> Result<Json> {

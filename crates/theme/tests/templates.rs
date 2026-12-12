@@ -206,3 +206,36 @@ fn modifying_a_record_preserves_other_owners() {
     assert!(matches!(other.field("title"),Value::Text(s) if &**s=="original"));
     assert!(Value::Empty.fields_mut().is_none());
 }
+
+#[test]
+fn partial_depth_counts_shared_subtrees_in_both_traversal_orders() -> Result<(), String> {
+    for descending in [false, true] {
+        for count in [31, 32] {
+            let path = |n| format!("partials/{:02}", if descending { count - n } else { n });
+            let mut sources = BTreeMap::from([("root".into(), format!("{{{{> {}}}}}", path(0)))]);
+            for i in 0..count {
+                let body = if i + 1 == count {
+                    "leaf".into()
+                } else {
+                    format!("{{{{> {}}}}}", path(i + 1))
+                };
+                sources.insert(path(i), body);
+            }
+            let result = Theme::compile_detailed(sources, &BTreeSet::new());
+            if count == 31 {
+                let theme = result.map_err(|e| e.to_string())?;
+                assert_eq!(
+                    theme
+                        .render("root", &Value::Empty, &BTreeMap::new())?
+                        .as_str(),
+                    "leaf"
+                );
+            } else {
+                let e = result.err().expect("too many templates");
+                assert_eq!(e.line, Some(1));
+                assert!(e.detail.contains("over-deep"));
+            }
+        }
+    }
+    Ok(())
+}
