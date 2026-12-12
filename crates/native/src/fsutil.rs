@@ -36,8 +36,16 @@ pub(crate) fn path(root: &Path, rel: &str) -> Result<PathBuf> {
     }
     Ok(cur)
 }
+pub(crate) fn open_regular(p: &Path) -> Result<File> {
+    // Opening a named pipe can block before we get a chance to inspect its handle.
+    if !at(p, fs::symlink_metadata(p))?.is_file() {
+        return Err(Diagnostic::at(p.display(), "expected a regular file"));
+    }
+    at(p, File::open(p))
+}
+
 pub(crate) fn read(p: &Path, limit: usize) -> Result<Vec<u8>> {
-    let f = at(p, File::open(p))?;
+    let f = open_regular(p)?;
     let m = at(p, f.metadata())?;
     if !m.is_file() || m.len() > limit as u64 {
         return Err(Diagnostic::at(
@@ -87,7 +95,21 @@ pub(crate) fn entries(dir: &Path) -> Result<Vec<(String, bool)>> {
     Ok(files)
 }
 pub(crate) fn walk(dir: &Path) -> Result<Vec<String>> {
-    scan_tree(dir, 6000)
+    let names = scan_tree(dir, 6000)?;
+    for name in &names {
+        if name.split('/').any(|part| {
+            part.starts_with('.')
+                || part.ends_with('~')
+                || part.to_ascii_lowercase().ends_with(".bak")
+                || (part.starts_with('#') && part.ends_with('#'))
+        }) {
+            return Err(Diagnostic::at(
+                dir.join(name).display(),
+                "hidden files and editor backups cannot be published",
+            ));
+        }
+    }
+    Ok(names)
 }
 fn scan_tree(dir: &Path, limit: usize) -> Result<Vec<String>> {
     fn scan(

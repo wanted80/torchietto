@@ -1,15 +1,14 @@
 //! Read only the image headers needed for intrinsic cover dimensions.
 use crate::{
     diagnostic::Diagnostic,
-    fsutil::{Result, at},
+    fsutil::{Result, at, open_regular},
 };
 use std::{
-    fs::File,
     io::{BufReader, Read, Seek, SeekFrom},
     path::Path,
 };
 pub(crate) fn cover_size(path: &Path) -> Result<(usize, usize)> {
-    let mut f = BufReader::new(at(path, File::open(path))?);
+    let mut f = BufReader::new(open_regular(path)?);
     let mut b = [0u8; 30];
     let len = at(path, f.read(&mut b))?;
     let d = &b[..len];

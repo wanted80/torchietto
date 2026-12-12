@@ -602,17 +602,6 @@ impl Catalog {
                 if f == source_name {
                     continue;
                 }
-                if f.split('/').any(|part| {
-                    part.starts_with('.')
-                        || part.ends_with('~')
-                        || part.to_ascii_lowercase().ends_with(".bak")
-                        || (part.starts_with('#') && part.ends_with('#'))
-                }) {
-                    return Err(Diagnostic::at(
-                        format_args!("{rel}/{f}"),
-                        "hidden files and editor backups cannot be published as attachments",
-                    ));
-                }
                 if f.split('/')
                     .next()
                     .is_some_and(|n| n.eq_ignore_ascii_case("index.html"))

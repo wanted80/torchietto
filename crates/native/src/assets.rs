@@ -31,7 +31,7 @@ fn digest(start: u64, bytes: &[u8]) -> u64 {
     })
 }
 fn stream(p: &Path, out: &mut impl Write) -> Result<(u64, u64)> {
-    let src = at(p, File::open(p))?;
+    let src = open_regular(p)?;
     stream_bounded(p, src, out, 26_214_400)
 }
 fn stream_bounded(

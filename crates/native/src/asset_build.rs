@@ -3,9 +3,7 @@
 //! imports, workers, and resources located with import.meta.url.
 use crate::{
     assets::{Blob, minify},
-    css,
-    diagnostic::Diagnostic,
-    fingerprint,
+    css, fingerprint,
     fsutil::{self, Result},
 };
 use std::{collections::BTreeMap, path::Path};
@@ -17,12 +15,6 @@ pub(crate) fn compile(root: &Path) -> Result<Vec<(String, String, Blob)>> {
     }
     let mut files = BTreeMap::new();
     for name in fsutil::walk(&dir)? {
-        if name.split('/').any(|part| part.starts_with('.')) {
-            return Err(Diagnostic::at(
-                format_args!("site/src/{name}"),
-                "hidden files do not belong in public assets",
-            ));
-        }
         let blob = Blob::file(dir.join(&name))?;
         files.insert(name, blob);
     }
