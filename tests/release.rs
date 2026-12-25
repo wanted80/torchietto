@@ -73,10 +73,15 @@ fn release_retries_keep_the_tagged_toolchain_when_upstream_stable_moves() {
             .lines()
             .any(|line| line == format!("channel = \"{pin}\""))
     );
+    let container = include_str!("../.devcontainer/Dockerfile");
+    let base = container.lines().next().unwrap_or_default();
+    assert!(base.starts_with("FROM rust:") && base.contains("@sha256:"));
     assert!(
-        include_str!("../.devcontainer/Dockerfile")
-            .starts_with(&format!("FROM rust:{pin}@sha256:"))
+        container
+            .lines()
+            .any(|line| line == format!("ENV RUSTUP_TOOLCHAIN={pin}"))
     );
+    assert!(container.contains("rustup toolchain install \"$RUSTUP_TOOLCHAIN\""));
 
     let stable_manifest = "channel-rust-stable.toml";
     let release = include_str!("../.github/workflows/release.yml");

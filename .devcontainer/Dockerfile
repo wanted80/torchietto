@@ -1,6 +1,7 @@
-FROM rust:1.100.1@sha256:df62ac7989cb1de3fe91497ed50fdb5148534baafcb75bdabef0a5f7b965f7a2 AS base
+FROM rust:1.100.1@sha256:d8efef4176c256ac3b3a94cb964ce570e37906df5a818b4e8a0993a886b5932f AS base
 WORKDIR /work
-RUN rustup component add clippy rustfmt llvm-tools-preview && rustup target add thumbv7em-none-eabi
+ENV RUSTUP_TOOLCHAIN=1.101.0
+RUN rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component clippy,rustfmt,llvm-tools-preview --target thumbv7em-none-eabi
 RUN useradd --create-home --uid 1000 --shell /bin/bash dev
 
 FROM base AS browser-tests
