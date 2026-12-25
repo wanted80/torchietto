@@ -70,6 +70,8 @@ CI runs the same `tests/browser/run.py` entry point and installs its Python bind
 
 ## Pull requests and releases
 
+On pull requests and pushes to `main`, the required Apple Silicon check cross-compiles the executable and tests on Intel macOS and verifies the binary architecture. The Intel job exercises the native macOS archive. Run **Quality** manually for a native Apple Silicon test and archive. Tagged releases always build, install and test all six archives on native runners.
+
 Use focused Conventional Commits. Explain the affected author workflow and include the relevant fixture or verification result in your pull request. Consult the pinned contributor skill before changing Rust code.
 
 Release Please maintains the release PR on `main` using `RELEASE_PLEASE_TOKEN` and manifest mode. For the first release, include the following trailer after a blank line in a Conventional Commit on `main`. The pinned Rust release strategy otherwise starts at `0.1.0`.
