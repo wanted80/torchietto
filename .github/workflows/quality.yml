@@ -3,6 +3,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
   workflow_call:
     inputs:
       revision:
@@ -87,11 +88,14 @@ jobs:
         include:
           - { os: ubuntu-26.04, target: x86_64-unknown-linux-musl }
           - { os: ubuntu-26.04-arm, target: aarch64-unknown-linux-musl }
-          - { os: macos-15-intel, target: x86_64-apple-darwin }
-          - { os: macos-15, target: aarch64-apple-darwin }
+          - { os: macos-26-intel, target: x86_64-apple-darwin }
+          # Keep the protected check name. Releases and manual checks run on Apple Silicon.
+          - os: macos-26
+            target: aarch64-apple-darwin
+            cross: ${{ !inputs.tag && github.event_name != 'workflow_dispatch' }}
           - { os: windows-2025, target: x86_64-pc-windows-msvc }
           - { os: windows-11-arm, target: aarch64-pc-windows-msvc }
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ matrix.cross && 'macos-26-intel' || matrix.os }}
     defaults:
       run:
         shell: bash
@@ -104,14 +108,27 @@ jobs:
           ref: ${{ inputs.revision || github.sha }}
           persist-credentials: false
       - run: rustup target add "$TARGET"
-      - run: cargo test --workspace --locked --offline
+      - name: Run native workspace tests
+        if: ${{ !matrix.cross }}
+        run: cargo test --workspace --locked --offline
       - run: cargo build --release --locked --offline --target "$TARGET"
-      - run: cargo test --release --locked --offline --target "$TARGET" --test contracts
+      - name: Verify the ARM64 executable and compile its tests on Intel
+        if: matrix.cross
+        run: |
+          lipo "target/$TARGET/release/torchietto" -verify_arch arm64
+          cargo test --release --locked --offline --target "$TARGET" --workspace --no-run
+          echo 'Cross-compiled on Intel. Run **Quality** manually for native Apple Silicon tests and an installable archive.' >> "$GITHUB_STEP_SUMMARY"
+      - name: Run native release contracts
+        if: ${{ !matrix.cross }}
+        run: cargo test --release --locked --offline --target "$TARGET" --test contracts
       - name: Exercise the CLI from a clean archive install
+        if: ${{ !matrix.cross }}
         run: cargo xtask package "$TARGET" "$RELEASE_TAG"
       - name: Test the setup action with the release archive
+        if: ${{ !matrix.cross }}
         run: python -m unittest discover -s tests -p test_setup_action.py
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !matrix.cross }}
         with:
           name: native-${{ matrix.target }}
           path: target/archives/*

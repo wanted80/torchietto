@@ -2,7 +2,7 @@
 
 ## Install with Cargo
 
-Install the CLI from crates.io with Rust 1.100.1 or later.
+Install the CLI from crates.io with Rust 1.101.0 or later.
 
 ```sh
 cargo install torchietto --locked

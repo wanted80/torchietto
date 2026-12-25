@@ -73,9 +73,16 @@ fn release_retries_keep_the_tagged_toolchain_when_upstream_stable_moves() {
             .lines()
             .any(|line| line == format!("channel = \"{pin}\""))
     );
+    let container = include_str!("../.devcontainer/Dockerfile");
+    let base = container.lines().next().unwrap_or_default();
+    assert!(base.starts_with("FROM rust:") && base.contains("@sha256:"));
     assert!(
-        include_str!("../.devcontainer/Dockerfile")
-            .starts_with(&format!("FROM rust:{pin}@sha256:"))
+        container.contains(&format!("RUN rustup toolchain install {pin} --default ")),
+        "the development image must default to the release compiler"
+    );
+    assert!(
+        !container.contains("ENV RUSTUP_TOOLCHAIN"),
+        "a runtime override would ignore the checked-out rust-toolchain.toml"
     );
 
     let stable_manifest = "channel-rust-stable.toml";
